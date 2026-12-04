@@ -1,0 +1,48 @@
+0 o1Coarse v1 | Osc 1 Coarse | range -48.0000..48.0000 step 0.0000 | default 0.0000
+1 o1Fine v1 | Osc 1 Fine | range -1.0000..1.0000 step 0.0000 | default 0.0000
+2 o1Fm v1 | Osc 1 FM depth | range 0.0000..1.0000 step 0.0000 | default 0.0000
+3 o1Keys v1 | Osc 1 Keys | range 0.0000..1.0000 step 1.0000 | default 1.0000 | switch
+4 o1Low v1 | Osc 1 Low range | range 0.0000..1.0000 step 1.0000 | default 0.0000 | switch
+5 o1Wave v1 | Osc 1 Wave | range 0.0000..1.0000 step 1.0000 | default 1.0000 | choices Sine-Tri;Ramp-Square
+6 o1Shape v1 | Osc 1 Shape | range 0.0000..1.0000 step 0.0000 | default 0.0000
+7 o1FmFrom v1 | Osc 1 FM from | range 0.0000..2.0000 step 1.0000 | default 0.0000 | choices Off;Osc 2;Osc 3
+8 o1SyncFrom v1 | Osc 1 Sync from | range 0.0000..2.0000 step 1.0000 | default 0.0000 | choices Off;Osc 2;Osc 3
+9 o1Level v1 | Osc 1 Level | range 0.0000..1.0000 step 0.0000 | default 0.7000
+10 o2Coarse v1 | Osc 2 Coarse | range -48.0000..48.0000 step 0.0000 | default 0.0000
+11 o2Fine v1 | Osc 2 Fine | range -1.0000..1.0000 step 0.0000 | default 0.0600
+12 o2Fm v1 | Osc 2 FM depth | range 0.0000..1.0000 step 0.0000 | default 0.0000
+13 o2Keys v1 | Osc 2 Keys | range 0.0000..1.0000 step 1.0000 | default 1.0000 | switch
+14 o2Low v1 | Osc 2 Low range | range 0.0000..1.0000 step 1.0000 | default 0.0000 | switch
+15 o2Wave v1 | Osc 2 Wave | range 0.0000..1.0000 step 1.0000 | default 1.0000 | choices Sine-Square;Tri-Ramp
+16 o2Shape v1 | Osc 2 Shape | range 0.0000..1.0000 step 0.0000 | default 1.0000
+17 o2FmFrom v1 | Osc 2 FM from | range 0.0000..2.0000 step 1.0000 | default 0.0000 | choices Off;Osc 1;Osc 3
+18 o2SyncFrom v1 | Osc 2 Sync from | range 0.0000..2.0000 step 1.0000 | default 0.0000 | choices Off;Osc 1;Osc 3
+19 o2Level v1 | Osc 2 Level | range 0.0000..1.0000 step 0.0000 | default 0.7000
+20 o3Coarse v1 | Osc 3 Coarse | range -48.0000..48.0000 step 0.0000 | default -12.0000
+21 o3Fine v1 | Osc 3 Fine | range -1.0000..1.0000 step 0.0000 | default 0.0000
+22 o3Fm v1 | Osc 3 FM depth | range 0.0000..1.0000 step 0.0000 | default 0.0000
+23 o3Keys v1 | Osc 3 Keys | range 0.0000..1.0000 step 1.0000 | default 1.0000 | switch
+24 o3Low v1 | Osc 3 Low range | range 0.0000..1.0000 step 1.0000 | default 0.0000 | switch
+25 o3Wave v1 | Osc 3 Wave | range 0.0000..1.0000 step 1.0000 | default 0.0000 | choices Sine-Ramp;Pulse-PWM
+26 o3Shape v1 | Osc 3 Shape | range 0.0000..1.0000 step 0.0000 | default 1.0000
+27 o3FmFrom v1 | Osc 3 FM from | range 0.0000..2.0000 step 1.0000 | default 0.0000 | choices Off;Osc 1;Osc 2
+28 o3SyncFrom v1 | Osc 3 Sync from | range 0.0000..2.0000 step 1.0000 | default 0.0000 | choices Off;Osc 1;Osc 2
+29 o3Level v1 | Osc 3 Level | range 0.0000..1.0000 step 0.0000 | default 0.7000
+30 o3Pwm v1 | Osc 3 PWM | range 0.0000..1.0000 step 0.0000 | default 0.5000
+31 o3PwmFrom v1 | Osc 3 PWM from | range 0.0000..4.0000 step 1.0000 | default 0.0000 | choices Off;Osc 1;Osc 2;Envelope;Mod wheel
+32 o3PwmAmount v1 | Osc 3 PWM amount | range -1.0000..1.0000 step 0.0000 | default 0.0000
+33 fmType v1 | FM type | range 0.0000..1.0000 step 1.0000 | default 0.0000 | choices Linear;Through-zero
+34 voices v1 | Voices | range 0.0000..7.0000 step 1.0000 | default 3.0000 | choices Mono;2;3;4;5;6;7;8
+35 glide v1 | Glide | range 0.0000..1.0000 step 0.0000 | default 0.0000
+36 drift v1 | Drift | range 0.0000..1.0000 step 0.0000 | default 0.0000
+37 pitchSnap v1 | Pitch Snap | range 0.0000..2.0000 step 1.0000 | default 0.0000 | choices Off;Semitones;Steps
+38 pitchScale v1 | Pitch Scale | range 0.0000..28.0000 step 1.0000 | default 0.0000 | choices Off;Major (Ionian);Dorian;Phrygian;Lydian;Mixolydian;Aeolian (Natural Minor);Locrian;Harmonic Minor;Melodic Minor;Harmonic Major;Hungarian Minor;Phrygian Dominant;Double Harmonic (Byzantine);Neapolitan Minor;Neapolitan Major;Enigmatic;Major Pentatonic;Minor Pentatonic;Blues;Hirajoshi;In Sen;Kumoi;Iwato;Whole Tone;Octatonic (Whole-Half);Octatonic (Half-Whole);Prometheus;Chromatic
+39 pitchKey v1 | Key | range 0.0000..11.0000 step 1.0000 | default 0.0000 | choices C;C#;D;D#;E;F;F#;G;G#;A;A#;B
+40 envAttack v1 | Attack | range 0.0000..1.0000 step 0.0000 | default 0.1500
+41 envDecay v1 | Decay | range 0.0000..1.0000 step 0.0000 | default 0.5500
+42 envSustain v1 | Sustain | range 0.0000..1.0000 step 0.0000 | default 0.7000
+43 envRelease v1 | Release | range 0.0000..1.0000 step 0.0000 | default 0.5000
+44 ampMode v1 | Amp | range 0.0000..1.0000 step 1.0000 | default 0.0000 | choices Env;Drone
+45 velocity v1 | Velocity | range 0.0000..1.0000 step 0.0000 | default 0.5000
+46 volume v1 | Volume | range 0.0000..1.0000 step 0.0000 | default 0.6000
+47 quality v1 | Quality | range 0.0000..2.0000 step 1.0000 | default 1.0000 | choices 2x;4x;8x
