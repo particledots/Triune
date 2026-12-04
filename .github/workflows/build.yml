@@ -31,7 +31,7 @@ jobs:
             exit 1
           fi
           echo "::notice::ENGINE-TEST: $(grep -h 'engine tests:' engine-test.log | head -n 1)"
-          grep -hE "^  (quality|[248]x|no note)" engine-test.log | while IFS= read -r line; do echo "::notice::ENGINE-CPU: $line"; done
+          grep -hE "^([0-9]+: )?  (quality|[248]x|no note)" engine-test.log | while IFS= read -r line; do echo "::notice::ENGINE-CPU: $line"; done
 
   plugin-check:
     name: Plugin-layer check (no host)

@@ -5,7 +5,7 @@ linear FM and hard sync between them, and a built-in mixer. Inspired by the Inst
 no Instruō code or artwork, and is not affiliated with Instruō. The troika is an analog module with no published
 firmware; its manual was used only to understand what the controls do.
 
-Status: **milestone 1 (version 0.1.0) built; waiting for the Logic test on both Macs.**
+Status: **milestone 1 (version 0.1.0) finished: tested in Logic on both Macs and works.** Next: milestone 2.
 
 ## The panel
 
@@ -63,20 +63,18 @@ Drone. Controls that arrive in milestone 2 are dimmed, switched off and tagged "
 ### CPU and the Quality menu
 
 Measured by the engine test on the GitHub Linux machine (busy patch: all three oscillators mixed, FM and sync routes on,
-PWM moving), % of one core at 48 kHz. A voice whose release has finished costs nothing.
+PWM moving), % of one core at 48 kHz, first Actions run of 0.1.0. A voice whose release has finished costs nothing.
 
 | Quality | 1 voice | 4 voices | 8 voices |
 |---|---|---|---|
-| 2x | 1.0 | 2.5 | 4.8 |
-| 4x (default) | 1.5 | 4.3 | 8.0 |
-| 8x (heavy) | 2.7 | 8.6 | 17.8 |
+| 2x | 1.3 | 3.4 | 6.3 |
+| 4x (default) | 2.2 | 6.0 | 11.3 |
+| 8x (heavy) | 4.1 | 11.2 | 20.9 |
 
-(These are the numbers of the local run before the first push; the Actions run writes its own into its annotations.)
 Each oscillator computes only the waveforms its Wave and crossfader settings let you hear; the engine test proves the
-sound is bit-identical to computing all of them. That halved the cost (8 voices at 4x: 19% before, 8% after).
-COMPLICATOR cost about 2.8 times more on the Intel Mac than on this machine, so 4 voices at 4x should cost about 12 to
-16 points of one core there, about what COMPLICATOR costs at 8x. The engine test fails the build if 4 voices at 4x go
-over 8% or 8 voices over 16% on the GitHub machine.
+sound is bit-identical to computing all of them. That halved the cost. The engine test fails the build if 4 voices at
+4x go over 8% or 8 voices over 16% on the GitHub machine. On the Intel Mac, Logic showed about 5-7% for one note and
+8-10% for a three-note chord (4x).
 
 Aliasing (non-harmonic energy, Osc 1 ramp at note 100, about 2.6 kHz): 2x about -53 dB, 4x about -74 dB, 8x about -88 dB.
 
@@ -178,4 +176,18 @@ The same package also sits in a private draft release of this repo (only people 
 
 ## Test results
 
-Milestone 1: not yet tested in Logic.
+**Milestone 1 (0.1.0), Actions run 47254211396, tested 2026-12-03 on the M4 Mac mini (macOS Tahoe, Logic Pro 11.2.2) and
+the Intel Mac (macOS 12.7.8, Logic Pro 10.7.8): works.**
+
+1. Installs with the shared installer; appears under AU Instruments > particledots > Triune; the panel opens and looks
+   like the approved draft.
+2. Single notes and three-note chords: three slightly detuned ramps, up to 4 notes.
+3. FM route (Osc 2 into Osc 1) with the FM knob: brighter, metallic tone. Sync route (Osc 1 into Osc 2) with Osc 2's
+   Coarse: the sync sweep. Osc 3 Pulse-PWM: PWM lights up, hollow to thin. "The cross modulation sounds are crazy."
+4. Quality 2x / 4x / 8x while holding a note: no clicks. Each setting sounds slightly different, like changing the sample
+   rate (expected: each one has a different amount of aliasing and its own down-filter).
+5. Zoom 150%, saved, closed, reopened: same sound, same zoom.
+6. Intel Mac, 4-note chord: no crackles. Logic's CPU meter: about 5-7% for one note, 8-10% for a three-note chord. With
+   PEDWAR, Continuo, Triune and ChromaVerb together on one track: 40% or less.
+7. Also fine: Pitch Snap, Drone, switching waveforms (no artefacts), the mixer Levels and Volume, the envelope.
+8. M4 Mac mini: no issues.

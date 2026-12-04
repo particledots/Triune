@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — milestone 1 (built; Logic test pending)
+## 0.1.0 — milestone 1 (tested in Logic on both Macs 2026-12-03: works)
 
 - Three oscillators (one saw core each, from COMPLICATOR) with Coarse, Fine, FM depth, Keys, the Wave toggle and the
   crossfader between its pair (Osc 1 Sine-Tri / Ramp-Square, Osc 2 Sine-Square / Tri-Ramp, Osc 3 Sine-Ramp / Pulse-PWM).
@@ -14,3 +14,5 @@
 - The complete control list (48 controls) is fixed from this version: `check/golden/layout-0.1.0.txt`. A project saved
   by 0.1.0 is stored in `check/golden/state-0.1.0.xml` and restored by every later version's check.
 - Engine self-test (298 checks) and plugin-layer check (`TroikaCheck`, 118 checks), auval, pluginval in Actions.
+- Tested in Logic on the M4 Mac mini and the Intel Mac: everything in the test list works; no clicks, no crackles;
+  Intel CPU about 5-7% for one note, 8-10% for a three-note chord. Details in the README's Test results.
