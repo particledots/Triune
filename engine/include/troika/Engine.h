@@ -12,6 +12,10 @@
 //      milliseconds when it is switched). Osc 3 down is the pulse with PWM.
 //   3. The mixer: each wave times its Level, times the voice's amp (envelope and velocity).
 // A voice whose envelope has finished costs nothing (it is not run).
+//
+// From 0.2.0: Low range (an oscillator 7 octaves down, as COMPLICATOR's LFO mode, taken out of the mix so it only
+// modulates), Glide (each voice slides from the note it last played) and Drift (slow random pitch wander for each
+// oscillator of each voice). With all three off the engine computes exactly what 0.1.0 computed.
 
 #pragma once
 #include "Core.h"
@@ -20,6 +24,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cmath>
 
 namespace troika
@@ -30,6 +35,9 @@ namespace troika
         static constexpr int kMaxFactor = 8;
         static constexpr int kScopeSize = 4096;     // samples kept for each scope (at the project's sample rate)
         static constexpr int kNumScopes = 4;        // Osc 1, Osc 2, Osc 3, the mix
+        static constexpr int kSlowScopeSize = 1024; // the slow scopes (for Low range): this many points ...
+        static constexpr double kSlowScopeSeconds = 2.0;   // ... covering about this long
+        static constexpr float kLowDivide = 128.0f; // Low range: 7 octaves down
 
         Engine();
 
@@ -50,6 +58,8 @@ namespace troika
         // For the panel: the tuning offset of each oscillator really played (after Pitch Snap / Scale), in semitones,
         // for the voice shown on the scopes.
         float playedCoarse (int osc) const { return shownCoarse[(size_t) clampOsc (osc)].load (std::memory_order_relaxed); }
+        // The frequency of each oscillator of that voice in Hz (before FM), for the panel's Low range readout.
+        float playedHz (int osc) const { return shownHz[(size_t) clampOsc (osc)].load (std::memory_order_relaxed); }
         int oversamplingFactor() const { return factor; }
         double latencySamples() const { return decim[decimIdx].latency(); }
         static int factorFor (int quality) { return quality == 0 ? 2 : (quality == 2 ? 8 : 4); }
@@ -64,6 +74,9 @@ namespace troika
         // samples (n <= kScopeSize), oldest first.
         void setScopeActive (bool on) { scopeActive.store (on, std::memory_order_relaxed); }
         void scopeCopy (int which, float* dst, int n) const;
+        // The slow scopes: each oscillator's wave (osc = 0..2) recorded once every few samples, so the newest
+        // kSlowScopeSize points cover about kSlowScopeSeconds (a Low range oscillator would look flat otherwise).
+        void scopeCopySlow (int osc, float* dst, int n) const;
 
         // For the self-test only: compute every waveform even when nobody listens (to prove skipping changes nothing).
         void setTrim (bool on) { trim = on; }
@@ -107,11 +120,20 @@ namespace troika
             float fade = 1.0f;
             int pendingNote = -1;
             float pendingVel = 1.0f;
+            // Glide: the pitch the voice is at (in notes; slides towards 'note'), and whether it has played a note yet.
+            float pitch = 48.0f;
+            bool played = false;
+            // Drift: per oscillator, a random target held for a while and smoothed twice.
+            float dTarget[kNumOsc] = {}, d1[kNumOsc] = {}, d2[kNumOsc] = {};
+            int dCount[kNumOsc] = {};
+            uint32_t rng = 1;
+            float hz[kNumOsc] = {};          // each oscillator's frequency (for the panel)
         };
 
         static int clampOsc (int o) { return o < 0 ? 0 : (o > 2 ? 2 : o); }
         float quantizedCoarse (QCache& q, float coarse, int baseNote) const;
         void startVoice (int v, int note, float vel);
+        static void assignNote (Voice& V, int note);   // sets the note; a voice's first note starts without glide
         void setFactor (int f);
         void chooseOrder();
 
@@ -139,8 +161,14 @@ namespace troika
 
         Smooth sCoarse[kNumOsc], sFine[kNumOsc], sFm[kNumOsc], sShape[kNumOsc], sWave[kNumOsc], sLevel[kNumOsc];
         Smooth sPwm, sPwmAmt, sBend, sVolume, sWheel;
+        Smooth sLow[kNumOsc];                        // 0..1: how far each oscillator is into Low range (mutes it from the mix)
+        float driftCoef = 0.0f;
+        int slowEvery = 94, slowCount = 0;
 
         std::atomic<float> shownCoarse[kNumOsc];
+        std::atomic<float> shownHz[kNumOsc];
+        std::array<std::atomic<float>, kSlowScopeSize> slowBuf[kNumOsc];
+        std::atomic<int> slowWrite { 0 };
         std::atomic<bool> scopeActive { false };
         std::array<std::atomic<float>, kScopeSize> scopeBuf[kNumScopes];
         std::atomic<int> scopeWrite { 0 };

@@ -32,6 +32,14 @@ namespace
 
     // The PWM knob (plus CV) to the duty cycle: the knob alone stays inside 5..95 %, CV can push it all the way.
     inline float dutyOf (float k) { return std::clamp (0.5f + (k - 0.5f) * 0.9f, 0.0f, 1.0f); }
+
+    // Glide knob to time: 0 = off, then 2 ms .. 2 s (exponential, so the short times get most of the knob).
+    inline float glideSeconds (float knob) { return 0.002f * std::pow (1000.0f, std::clamp (knob, 0.0f, 1.0f)); }
+    // Drift knob to the wander in semitones: at full the wander reaches about +-25 cents; squared for fine control near zero.
+    inline float driftSemis (float knob) { const float k = std::clamp (knob, 0.0f, 1.0f); return 0.4f * k * k; }
+
+    // A small, fast random number generator (xorshift32); the same seed always gives the same numbers.
+    inline float rand01 (uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) (s >> 8) * (1.0f / 16777216.0f); }
 }
 
 float Engine::Envelope::next (float attackStep, float decayCoef, float sustain, float releaseCoef)
@@ -64,7 +72,11 @@ Engine::Engine()
     for (auto& buf : scopeBuf)
         for (auto& v : buf)
             v.store (0.0f, std::memory_order_relaxed);
+    for (auto& buf : slowBuf)
+        for (auto& v : buf)
+            v.store (0.0f, std::memory_order_relaxed);
     for (auto& s : shownCoarse) s.store (0.0f, std::memory_order_relaxed);
+    for (auto& s : shownHz) s.store (0.0f, std::memory_order_relaxed);
 }
 
 int Engine::voiceLimit() const
@@ -94,7 +106,10 @@ void Engine::prepare (double sampleRate, int /*maxBlockSize*/)
         sShape[o].coef = knob;  sShape[o].v = p.shape;
         sLevel[o].coef = knob;  sLevel[o].v = p.level;
         sWave[o].coef = smoothCoef (0.004, sr); sWave[o].v = p.wave == WaveDown ? 1.0f : 0.0f;
+        sLow[o].coef = smoothCoef (0.004, sr);  sLow[o].v = p.low ? 1.0f : 0.0f;
     }
+    driftCoef = smoothCoef (0.35, sr);           // Drift: each new random target is reached gently (two of these in a row)
+    slowEvery = std::max (1, (int) std::lround (kSlowScopeSeconds * sr / kSlowScopeSize));
     sPwm.coef = knob;    sPwm.v = params.pwm;
     sPwmAmt.coef = knob; sPwmAmt.v = params.pwmAmount;
     sVolume.coef = knob; sVolume.v = params.volume;
@@ -122,7 +137,10 @@ void Engine::reset()
         for (int o = 0; o < kNumOsc; ++o) { v.prev[o] = 0.0f; v.prevWrap[o] = -1.0f; v.q[o] = QCache(); }
         v.env = Envelope();
         v.gate = false; v.stealing = false; v.fade = 1.0f; v.pendingNote = -1;
+        v.played = false; v.pitch = (float) v.note;
+        for (int o = 0; o < kNumOsc; ++o) { v.dTarget[o] = v.d1[o] = v.d2[o] = 0.0f; v.dCount[o] = 0; }
     }
+    for (int v = 0; v < kMaxVoices; ++v) voices[v].rng = 0x9E3779B9u * (uint32_t) (v + 1);   // Drift: each voice its own wander
     for (auto& d : decim) d.reset();
     dcX = dcY = 0.0f;
     silentFor = 0;
@@ -144,6 +162,13 @@ float Engine::quantizedCoarse (QCache& q, float coarse, int baseNote) const
 
 // ------------------------------------------------------------------------------------------------ notes
 
+void Engine::assignNote (Voice& V, int note)
+{
+    V.note = note;
+    if (! V.played) V.pitch = (float) note;     // nothing to glide from yet
+    V.played = true;
+}
+
 void Engine::startVoice (int v, int note, float vel)
 {
     Voice& V = voices[v];
@@ -161,7 +186,7 @@ void Engine::startVoice (int v, int note, float vel)
     V.stealing = false;
     V.pendingNote = -1;
     V.fade = 1.0f;
-    V.note = note;
+    assignNote (V, note);
     V.vel = vel;
     V.gate = true;
     V.env.gateOn();
@@ -182,7 +207,7 @@ void Engine::noteOn (int note, float vel)
         stackSize = w;
         if (stackSize < 128) noteStack[stackSize++] = note;
         Voice& V = voices[0];
-        V.note = note;
+        assignNote (V, note);
         V.vel = vel;
         V.gate = true;
         V.stealing = false;
@@ -236,7 +261,7 @@ void Engine::noteOff (int note)
         stackSize = w;
         if (! found) return;
         Voice& V = voices[0];
-        if (stackSize > 0) V.note = noteStack[stackSize - 1];     // back to the previous held note (no new attack)
+        if (stackSize > 0) assignNote (V, noteStack[stackSize - 1]);   // back to the previous held note (no new attack)
         else { V.gate = false; V.env.gateOff(); }
         return;
     }
@@ -298,6 +323,15 @@ void Engine::scopeCopy (int which, float* dst, int n) const
         dst[i] = buf[(size_t) ((w - n + i) & (kScopeSize - 1))].load (std::memory_order_relaxed);
 }
 
+void Engine::scopeCopySlow (int osc, float* dst, int n) const
+{
+    n = std::clamp (n, 0, kSlowScopeSize);
+    const int w = slowWrite.load (std::memory_order_acquire);
+    const auto& buf = slowBuf[clampOsc (osc)];
+    for (int i = 0; i < n; ++i)
+        dst[i] = buf[(size_t) ((w - n + i) & (kSlowScopeSize - 1))].load (std::memory_order_relaxed);
+}
+
 void Engine::process (float* const* out, int numChannels, int numSamples)
 {
     const Params& P = params;
@@ -335,6 +369,9 @@ void Engine::process (float* const* out, int numChannels, int numSamples)
         pos[order[o]] = o;
     }
     const int pwmFrom = std::clamp (P.pwmFrom, 0, 4);
+    const bool glideOn = P.glide > 0.0f;
+    const float glideCoef = glideOn ? smoothCoef (glideSeconds (P.glide) / 3.0, sr) : 1.0f;   // about there after the glide time
+    const float driftAmt = driftSemis (P.drift);
 
     float osr = (float) osRate;
     float os[kMaxFactor];
@@ -353,7 +390,8 @@ void Engine::process (float* const* out, int numChannels, int numSamples)
 
         // ---- controls, once per project-rate sample (every continuous control is smoothed; shared by all voices)
         const float bend = sBend.next (bendTarget);
-        float coarse[kNumOsc], fine[kNumOsc], fm[kNumOsc], shape[kNumOsc], waveW[kNumOsc], level[kNumOsc];
+        float coarse[kNumOsc], fine[kNumOsc], fm[kNumOsc], shape[kNumOsc], waveW[kNumOsc], level[kNumOsc], lowW[kNumOsc];
+        bool lowDiv[kNumOsc];
         for (int o = 0; o < kNumOsc; ++o)
         {
             const OscParams& op = P.osc[o];
@@ -364,6 +402,15 @@ void Engine::process (float* const* out, int numChannels, int numSamples)
             waveW[o] = sWave[o].next (op.wave == WaveDown ? 1.0f : 0.0f);
             const float l = sLevel[o].next (op.level);
             level[o] = l * l * kMixScale;
+            {
+                // (snapped to the end once close: float rounding could otherwise leave it a hair short of 1 for good)
+                const float t = op.low ? 1.0f : 0.0f;
+                lowW[o] = sLow[o].next (t);
+                if (std::fabs (t - lowW[o]) < 1.0e-4f) lowW[o] = sLow[o].v = t;
+            }
+            if (lowW[o] > 0.0f) level[o] *= 1.0f - lowW[o];          // Low range: out of the mix (faded, no click)
+            // the frequency goes down only once the oscillator is fully out of the mix (and up again at once)
+            lowDiv[o] = op.low && lowW[o] >= 1.0f;
         }
         // Which waveforms each oscillator needs (the others are not computed)
         int use[kNumOsc];
@@ -407,7 +454,7 @@ void Engine::process (float* const* out, int numChannels, int numSamples)
                     e = 0.0f;
                     if (V.pendingNote >= 0)
                     {
-                        V.note = V.pendingNote;
+                        assignNote (V, V.pendingNote);
                         V.vel = V.pendingVel;
                         V.pendingNote = -1;
                         V.env.gateOn();
@@ -417,6 +464,29 @@ void Engine::process (float* const* out, int numChannels, int numSamples)
             const float velGain = 1.0f - velAmt * (1.0f - V.vel);
             const float amp = droneVoice ? 1.0f : e * velGain * (V.stealing ? V.fade : 1.0f);
 
+            // Glide: the voice's pitch slides towards its note
+            if (glideOn)
+            {
+                V.pitch += glideCoef * ((float) V.note - V.pitch);
+                if (std::fabs ((float) V.note - V.pitch) < 1.0e-4f) V.pitch = (float) V.note;
+            }
+            else
+                V.pitch = (float) V.note;
+            const float glideOff = V.pitch - (float) V.note;
+
+            // Drift: per oscillator, a new random target every 0.4 .. 1.2 s, smoothed twice (always running, so turning
+            // Drift up starts in the middle of a wander; only added to the pitch when Drift is up)
+            for (int o = 0; o < kNumOsc; ++o)
+            {
+                if (--V.dCount[o] <= 0)
+                {
+                    V.dTarget[o] = 2.0f * rand01 (V.rng) - 1.0f;
+                    V.dCount[o] = (int) ((0.4f + 0.8f * rand01 (V.rng)) * (float) sr);
+                }
+                V.d1[o] += driftCoef * (V.dTarget[o] - V.d1[o]);
+                V.d2[o] += driftCoef * (V.d1[o] - V.d2[o]);
+            }
+
             // each oscillator's frequency
             float f[kNumOsc];
             for (int o = 0; o < kNumOsc; ++o)
@@ -425,7 +495,12 @@ void Engine::process (float* const* out, int numChannels, int numSamples)
                 const int base = keys ? V.note : kFreeNote;
                 const float q = quantizedCoarse (V.q[o], coarse[o], base);
                 V.shown[o] = q;
-                f[o] = noteToHz ((float) base + q + fine[o] + (keys ? bend : 0.0f));
+                float n = (float) base + q + fine[o] + (keys ? bend : 0.0f);
+                if (keys && glideOff != 0.0f) n += glideOff;
+                if (driftAmt > 0.0f) n += driftAmt * V.d2[o];
+                f[o] = noteToHz (n);
+                if (lowDiv[o]) f[o] *= 1.0f / kLowDivide;
+                V.hz[o] = f[o];
             }
 
             for (int j = 0; j < factor; ++j)
@@ -499,11 +574,21 @@ void Engine::process (float* const* out, int numChannels, int numSamples)
             for (int o = 0; o < kNumOsc; ++o) scopeBuf[o][(size_t) w].store (scopeOsc[o], std::memory_order_relaxed);
             scopeBuf[3][(size_t) w].store (hp, std::memory_order_relaxed);
             scopeWrite.store ((w + 1) & (kScopeSize - 1), std::memory_order_release);
+            if (++slowCount >= slowEvery)
+            {
+                slowCount = 0;
+                const int sw = slowWrite.load (std::memory_order_relaxed);
+                for (int o = 0; o < kNumOsc; ++o) slowBuf[o][(size_t) sw].store (scopeOsc[o], std::memory_order_relaxed);
+                slowWrite.store ((sw + 1) & (kSlowScopeSize - 1), std::memory_order_release);
+            }
         }
     }
 
     for (int o = 0; o < kNumOsc; ++o)
+    {
         shownCoarse[o].store (voices[scopeVoice].shown[o], std::memory_order_relaxed);
+        shownHz[o].store (voices[scopeVoice].hz[o], std::memory_order_relaxed);
+    }
 }
 
 } // namespace troika

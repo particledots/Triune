@@ -1,7 +1,8 @@
 // Troika engine: every setting the engine reads. Plain values, no plugin code.
 //
 // The list matches the plugin's full control list, which is fixed from the first build (0.1.0) so that saved projects
-// never change. Settings marked "M2" are stored from 0.1.0 but used from milestone 2 on.
+// never change. Low, Glide and Drift were stored from 0.1.0 and work from 0.2.0 on (with them off, 0.2.0 sounds
+// exactly like 0.1.0).
 
 #pragma once
 
@@ -28,7 +29,7 @@ namespace troika
         float fine = 0.0f;     // semitones, -1..+1
         float fm = 0.0f;       // 0..1, FM depth
         bool keys = true;      // follows the notes played (off: MIDI note 48 + Coarse)
-        bool low = false;      // M2: low (LFO) range
+        bool low = false;      // Low range: 7 octaves down (LFO speeds); the oscillator then only modulates (not in the mix)
         int wave = WaveDown;   // WaveUp / WaveDown
         float shape = 0.0f;    // 0..1, the crossfader
         int fmFrom = 0;        // 0 = off, 1 / 2 = the other oscillators in order (Osc 1: 2, 3; Osc 2: 1, 3; Osc 3: 1, 2)
@@ -45,8 +46,8 @@ namespace troika
 
         int fmType = FmLinear;
         int voices = 3;            // menu index: 0 = Mono, 1..7 = 2..8 voices
-        float glide = 0.0f;        // M2
-        float drift = 0.0f;        // M2
+        float glide = 0.0f;        // 0 = off, up to about 2 s: each voice slides from the note it last played
+        float drift = 0.0f;        // 0 = off, up to about +-25 cents of slow random pitch wander per oscillator and voice
         int snap = 0;              // 0 Off, 1 Semitones, 2 Steps
         int scale = 0;             // 0 Off, 1..28
         int key = 0;               // 0 = C .. 11 = B

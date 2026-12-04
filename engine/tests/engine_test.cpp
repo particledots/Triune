@@ -3,6 +3,8 @@
 #include "troika/Engine.h"
 #include "troika/Pitch.h"
 #include "troika/Scales.h"
+#include "fingerprint.h"
+#include "troika/Presets.h"
 
 #include <algorithm>
 #include <chrono>
@@ -704,7 +706,10 @@ static void testNoClicks()
             if (u (g) < 0.2f) op.shape = u (g);
             if (u (g) < 0.2f) op.level = u (g);
             if (u (g) < 0.05f) op.keys = u (g) < 0.5f;
+            if (u (g) < 0.03f) op.low = u (g) < 0.3f;
         }
+        if (u (g) < 0.05f) a.glide = u (g);
+        if (u (g) < 0.05f) a.drift = u (g);
         if (u (g) < 0.2f) a.pwm = u (g);
         if (u (g) < 0.1f) a.pwmFrom = (int) (u (g) * 4.99f);
         if (u (g) < 0.2f) a.pwmAmount = u (g) * 2.0f - 1.0f;
@@ -802,6 +807,324 @@ static void testTrim()
     std::printf ("skipping unused waveforms: sound bit-identical to computing all of them (4 set-ups)\n");
 }
 
+
+// ------------------------------------------------------------------------------------------------ 0.2.0: same sound as 0.1.0
+
+static void testFingerprint()
+{
+    for (int c = 0; c < fingerprint::kNumCases; ++c)
+    {
+        const uint64_t h = fingerprint::run (c);
+        CHECK (h == fingerprint::kExpected[c], "case %d: sound differs from 0.1.0 (0x%016llx)", c, (unsigned long long) h);
+    }
+    std::printf ("with Low, Glide and Drift off: sound bit-identical to 0.1.0 (%d performances)\n", fingerprint::kNumCases);
+}
+
+// ------------------------------------------------------------------------------------------------ 0.2.0: Low, Glide, Drift
+
+// The pitch in short windows of a rendered sound (Hz), from the rising crossings.
+static std::vector<double> pitchTrack (const std::vector<float>& v, double windowSec)
+{
+    std::vector<double> out;
+    const size_t w = (size_t) (windowSec * kSr);
+    for (size_t pos = 0; pos + w <= v.size(); pos += w)
+        out.push_back (risingCrossingsHz (std::vector<float> (v.begin() + (long) pos, v.begin() + (long) (pos + w))));
+    return out;
+}
+
+static void testLow()
+{
+    // Low range: 7 octaves down. Keys off: 1.02 Hz at Coarse 0 (MIDI note 48 / 128), 0.064 Hz at -48, 16.4 Hz at +48.
+    for (float c : { -48.0f, 0.0f, 48.0f })
+    {
+        Params p = solo (0);
+        p.osc[0].keys = false; p.osc[0].low = true; p.osc[0].coarse = c;
+        Engine e;
+        e.setParams (p);
+        e.prepare (kSr, kBlock);
+        render (e, p, 0.1);
+        const double want = hz (48.0 + c) / 128.0, got = e.playedHz (0);
+        CHECK (std::fabs (got / want - 1.0) < 1.0e-3, "Low, Coarse %.0f: %.4f Hz, expected %.4f", c, got, want);
+    }
+    {   // Keys on: follows the note (C4: 2.04 Hz); the slow scope shows it moving at that speed
+        Params p = solo (0);
+        p.osc[0].low = true;
+        Engine e;
+        e.setParams (p);
+        e.prepare (kSr, kBlock);
+        e.setScopeActive (true);
+        e.noteOn (60, 1.0f);
+        auto out = render (e, p, 2.5);
+        const double want = hz (60.0) / 128.0;
+        CHECK (std::fabs (e.playedHz (0) / want - 1.0) < 1.0e-3, "Low with Keys, C4: %.4f Hz, expected %.4f", e.playedHz (0), want);
+        std::vector<float> sl (Engine::kSlowScopeSize);
+        e.scopeCopySlow (0, sl.data(), Engine::kSlowScopeSize);
+        // ramps: count the jumps back (about 2 per second, over the 2 s the slow scope covers)
+        int jumps = 0;
+        for (size_t i = 1; i < sl.size(); ++i) if (sl[i] < sl[i - 1] - 1.0f) ++jumps;
+        std::printf ("Low range: Keys off 0.064 / 1.02 / 16.4 Hz (Coarse -48 / 0 / +48); C4 with Keys %.2f Hz; slow scope shows %d cycles in 2 s\n",
+                     e.playedHz (0), jumps);
+        CHECK (jumps >= 3 && jumps <= 5, "slow scope of a 2 Hz ramp: %d jumps in about 2 s", jumps);
+        // and the Low oscillator is not in the mix: silence
+        CHECK (rms (out, out.size() / 2) < 1.0e-7, "a Low oscillator alone is silent (rms %.2e)", rms (out, out.size() / 2));
+    }
+    {   // Switched on while running (not from the start): after a moment it is at Low speed and out of the mix
+        Params p = solo (0);
+        Engine e;
+        e.setParams (p);
+        e.prepare (kSr, kBlock);
+        e.noteOn (60, 1.0f);
+        render (e, p, 0.2);
+        p.osc[0].low = true;
+        auto out = render (e, p, 0.6);           // (the last 0.3 s: after the DC filter has settled)
+        const double want = hz (60.0) / 128.0;
+        CHECK (std::fabs (e.playedHz (0) / want - 1.0) < 1.0e-3, "Low switched on while playing: %.4f Hz, expected %.4f", e.playedHz (0), want);
+        CHECK (rms (out, out.size() / 2) < 1.0e-6, "Low switched on while playing: out of the mix (rms %.2e)", rms (out, out.size() / 2));
+        p.osc[0].low = false;
+        render (e, p, 0.1);
+        CHECK (std::fabs (e.playedHz (0) / hz (60.0) - 1.0) < 1.0e-3, "Low switched off again: %.2f Hz", e.playedHz (0));
+    }
+    {   // Switching Low on and off while it sounds: no click (no step bigger than the sound's own)
+        Params p;
+        p.ampMode = AmpDrone;
+        for (auto& o : p.osc) { o.wave = WaveUp; o.shape = 0.0f; o.coarse = 0.0f; o.fine = 0.0f; }   // sines
+        Engine e;
+        e.setParams (p);
+        e.prepare (kSr, kBlock);
+        auto steady = render (e, p, 0.4);
+        std::vector<float> all;
+        for (int t = 0; t < 8; ++t)
+        {
+            p.osc[t % 3].low = ! p.osc[t % 3].low;
+            auto v = render (e, p, 0.08);
+            all.insert (all.end(), v.begin(), v.end());
+        }
+        const double ref = maxStep (steady, 4000), sw = maxStep (all);
+        std::printf ("switching Low while playing: biggest step %.4f (steady %.4f)\n", sw, ref);
+        CHECK (sw < 1.2 * ref + 0.002, "switching Low: biggest step %.4f vs %.4f", sw, ref);
+    }
+    {   // A Low oscillator sweeps Osc 3's pulse width slowly
+        Params p = solo (2);
+        p.osc[2].wave = WaveDown;
+        p.osc[0].low = true; p.osc[0].keys = false; p.osc[0].wave = WaveUp; p.osc[0].shape = 0.0f;   // a 1 Hz sine
+        p.pwmFrom = PwmOsc1; p.pwmAmount = 0.8f; p.pwm = 0.5f;
+        auto v = renderNote (p, 48, 2.0, 0.2);
+        double lo = 1.0, hi = 0.0;
+        const size_t w = (size_t) (0.05 * kSr);
+        for (size_t pos = 0; pos + w <= v.size(); pos += w)
+        {
+            int up = 0;
+            const double m = mean (std::vector<float> (v.begin() + (long) pos, v.begin() + (long) (pos + w)));
+            for (size_t i = pos; i < pos + w; ++i) if (v[i] > m) ++up;
+            const double duty = (double) up / (double) w;
+            lo = std::min (lo, duty); hi = std::max (hi, duty);
+        }
+        std::printf ("Low Osc 1 (1 Hz sine) into PWM: Osc 3's duty moves between %.2f and %.2f\n", lo, hi);
+        CHECK (hi - lo > 0.4, "slow PWM sweep: duty %.2f .. %.2f", lo, hi);
+    }
+    {   // A Low oscillator as FM: vibrato around the note
+        Params p = solo (0);
+        p.osc[0].wave = WaveUp; p.osc[0].shape = 0.0f;
+        p.osc[0].fmFrom = 1; p.osc[0].fm = 0.08f;
+        p.osc[1].low = true; p.osc[1].keys = false; p.osc[1].wave = WaveUp; p.osc[1].shape = 0.0f;
+        p.osc[1].coarse = 27.0f;                                          // about 4.9 Hz
+        auto v = renderNote (p, 57, 1.0, 0.2);
+        auto tr = pitchTrack (v, 0.02);
+        double lo = 1.0e9, hi = 0.0, sum = 0.0;
+        for (double f : tr) { lo = std::min (lo, f); hi = std::max (hi, f); sum += f; }
+        const double avg = sum / (double) tr.size();
+        std::printf ("Low Osc 2 (4.9 Hz) into Osc 1's FM: vibrato %.1f .. %.1f Hz around %.1f Hz (A3 %.1f)\n", lo, hi, avg, hz (57));
+        CHECK (hi / lo > 1.02 && std::fabs (avg / hz (57) - 1.0) < 0.01, "vibrato %.1f .. %.1f, mean %.1f", lo, hi, avg);
+    }
+}
+
+static void testGlide()
+{
+    // Mono: from C3 to C4. Off: there at once. 0.5 (63 ms): on its way after 15 ms, there after 0.3 s.
+    for (float g : { 0.0f, 0.5f })
+    {
+        Params p = solo (0);
+        p.ampMode = AmpEnv; p.voices = 0; p.envAttack = 0.0f; p.envSustain = 1.0f;
+        p.osc[0].wave = WaveUp; p.osc[0].shape = 0.0f;
+        p.glide = g;
+        Engine e;
+        e.setParams (p);
+        e.prepare (kSr, kBlock);
+        e.noteOn (48, 1.0f);
+        render (e, p, 0.3);
+        e.noteOn (60, 1.0f);
+        auto v = render (e, p, 0.5);
+        const double early = risingCrossingsHz (std::vector<float> (v.begin() + 240, v.begin() + 1200));     // 5..25 ms
+        const double late = risingCrossingsHz (std::vector<float> (v.begin() + 14400, v.end()));          // after 0.3 s
+        std::printf ("glide %.1f: C3 to C4: %.1f Hz after 5-25 ms, %.2f Hz after 0.3 s (C4 %.2f)\n", g, early, late, hz (60));
+        CHECK (std::fabs (late / hz (60) - 1.0) < 0.002, "glide %.1f: arrives at C4 (%.2f Hz)", g, late);
+        if (g == 0.0f) CHECK (std::fabs (early / hz (60) - 1.0) < 0.01, "no glide: C4 at once (%.1f Hz)", early);
+        else           CHECK (early > hz (48) * 1.1 && early < hz (60) * 0.97, "glide: on its way after 15 ms (%.1f Hz)", early);
+    }
+    {   // a voice's first note does not glide (nothing to glide from); Keys off oscillators do not glide
+        Params p = solo (0);
+        p.ampMode = AmpEnv; p.voices = 0; p.envAttack = 0.0f; p.glide = 0.8f;
+        p.osc[0].wave = WaveUp; p.osc[0].shape = 0.0f;
+        auto v = renderNote (p, 60, 0.03, 0.005);
+        const double f = risingCrossingsHz (v);
+        CHECK (std::fabs (f / hz (60) - 1.0) < 0.01, "first note with glide starts on its pitch (%.1f Hz)", f);
+        Params q = p;
+        q.osc[0].keys = false;
+        Engine e;
+        e.setParams (q);
+        e.prepare (kSr, kBlock);
+        e.noteOn (40, 1.0f); render (e, q, 0.2); e.noteOn (70, 1.0f);
+        auto w = render (e, q, 0.05);
+        const double fk = risingCrossingsHz (w);
+        CHECK (std::fabs (fk / hz (48) - 1.0) < 0.01, "Keys off: no glide (%.1f Hz)", fk);
+    }
+}
+
+static void testDrift()
+{
+    auto track = [] (float drift, int osc, int voices)
+    {
+        Params p = solo (osc);
+        p.osc[osc].wave = WaveUp; p.osc[osc].shape = 0.0f;
+        p.drift = drift; p.voices = voices;
+        auto v = renderNote (p, 60, 4.0, 0.3);
+        return pitchTrack (v, 0.05);
+    };
+    auto cents = [] (const std::vector<double>& t, double& lo, double& hi)
+    {
+        lo = 1.0e9; hi = -1.0e9;
+        for (double f : t) { const double c = 1200.0 * std::log2 (f / hz (60)); lo = std::min (lo, c); hi = std::max (hi, c); }
+    };
+    double lo0, hi0, lo1, hi1, loH, hiH;
+    cents (track (0.0f, 0, 3), lo0, hi0);
+    cents (track (1.0f, 0, 3), lo1, hi1);
+    cents (track (0.4f, 0, 3), loH, hiH);
+    std::printf ("drift over 4 s (cents from C4): off %.2f .. %.2f, 0.4 %.1f .. %.1f, full %.1f .. %.1f\n", lo0, hi0, loH, hiH, lo1, hi1);
+    CHECK (hi0 - lo0 < 0.5, "Drift off: steady pitch (%.2f cents)", hi0 - lo0);
+    CHECK (hi1 - lo1 > 12.0 && hi1 < 40.0 && lo1 > -40.0, "Drift full: wanders %.1f .. %.1f cents", lo1, hi1);
+    CHECK (hiH - loH > 0.5 && hiH - loH < 0.5 * (hi1 - lo1), "Drift 0.4: smaller wander (%.1f cents)", hiH - loH);
+    // each oscillator wanders its own way; the same settings give the same wander
+    const auto a = track (1.0f, 0, 3), b = track (1.0f, 1, 3), a2 = track (1.0f, 0, 3);
+    CHECK (a != b, "Osc 1 and Osc 2 drift differently");
+    CHECK (a == a2, "Drift is repeatable");
+}
+
+// ------------------------------------------------------------------------------------------------ 0.2.0: presets
+
+static std::vector<float> renderAt (const Params& p, double sr, int note, double len, double skip)
+{
+    Engine e;
+    e.setParams (p);
+    e.prepare (sr, kBlock);
+    e.noteOn (note, 100.0f / 127.0f);
+    std::vector<float> v ((size_t) ((len + skip) * sr));
+    for (size_t pos = 0; pos < v.size(); pos += kBlock)
+    {
+        const int n = (int) std::min<size_t> (kBlock, v.size() - pos);
+        float* ch[1] = { v.data() + pos };
+        e.setParams (p);
+        e.process (ch, 1, n);
+    }
+    return std::vector<float> (v.begin() + (long) (skip * sr), v.end());
+}
+
+static void testPresets()
+{
+    using namespace presets;
+    CHECK (kNumPresets == 14, "14 presets (%d)", kNumPresets);
+    // Init is exactly the defaults
+    {
+        const auto a = renderNote (get (0), 60, 0.3), b = renderNote (Params(), 60, 0.3);
+        CHECK (a == b, "Init is the first-load sound");
+    }
+    for (int i = 0; i < kNumPresets; ++i)
+        for (int j = i + 1; j < kNumPresets; ++j)
+            CHECK (std::string (name (i)) != name (j), "preset names %d and %d are the same", i, j);
+
+    const Params def;
+    std::printf ("presets (C4, velocity 100; dB against Init at the same note, 48 kHz):\n");
+    for (int i = 0; i < kNumPresets; ++i)
+    {
+        const Params p = get (i);
+        // never the player's own set-up
+        CHECK (p.snap == def.snap && p.scale == def.scale && p.key == def.key && p.quality == def.quality,
+               "preset %d (%s) touches Pitch Snap, Scale, Key or Quality", i, name (i));
+        // every setting inside its range
+        bool ok = p.pwm >= 0 && p.pwm <= 1 && std::fabs (p.pwmAmount) <= 1 && p.pwmFrom >= 0 && p.pwmFrom <= 4
+               && p.voices >= 0 && p.voices <= 7 && p.glide >= 0 && p.glide <= 1 && p.drift >= 0 && p.drift <= 1
+               && p.volume > 0 && p.volume <= 1 && p.velocity >= 0 && p.velocity <= 1;
+        for (const auto& o : p.osc)
+            ok = ok && std::fabs (o.coarse) <= 48 && std::fabs (o.fine) <= 1 && o.fm >= 0 && o.fm <= 1 && o.shape >= 0
+                    && o.shape <= 1 && o.level >= 0 && o.level <= 1 && o.fmFrom >= 0 && o.fmFrom <= 2 && o.syncFrom >= 0 && o.syncFrom <= 2;
+        CHECK (ok, "preset %d (%s): a setting is out of range", i, name (i));
+        bool heard = false;
+        for (const auto& o : p.osc) heard = heard || (o.level > 0.0f && ! o.low);
+        CHECK (heard, "preset %d (%s): no oscillator is heard", i, name (i));
+        for (int o = 0; o < kNumOsc; ++o)
+            CHECK (i == 0 || ! p.osc[o].low || p.osc[o].level == 0.0f, "preset %d (%s): Osc %d is in Low range but its Level is not 0", i, name (i), o + 1);
+
+        // Struck sounds (no sustain) are measured over their first half second, the rest over 2 s after 0.6 s.
+        const bool struck = p.ampMode == AmpEnv && p.envSustain < 0.05f;
+        const double skip = struck ? 0.0 : 0.6, len = struck ? 0.5 : 2.0;
+        for (double rate : { 44100.0, 48000.0, 96000.0 })
+            for (int note : { 36, 60, 84 })
+            {
+                const auto v = renderAt (p, rate, note, len, skip);
+                const auto r = renderAt (init(), rate, note, len, skip);
+                const double d = dB (rms (v) / rms (r));
+                const double limit = note == 60 ? 1.5 : 4.0;
+                CHECK (finite (v) && peak (v) < 1.0, "preset %d (%s) at %.0f Hz, note %d: peak %.2f", i, name (i), rate, note, peak (v));
+                CHECK (std::fabs (d) < limit, "preset %d (%s) at %.0f Hz, note %d: %+.1f dB against Init", i, name (i), rate, note, d);
+                if (rate == 48000.0 && note == 60) std::printf ("  %-22s %+5.1f dB, peak %.2f\n", name (i), d, peak (v));
+            }
+        // the same at the other qualities
+        const auto v4 = renderAt (p, kSr, 60, len, skip);
+        for (int q : { 0, 2 })
+        {
+            Params pq = p; pq.quality = q;
+            const double d = dB (rms (renderAt (pq, kSr, 60, len, skip)) / rms (v4));
+            CHECK (std::fabs (d) < 1.5, "preset %d (%s) at quality %d: %+.2f dB from 4x", i, name (i), q, d);
+        }
+        // same settings, same sound
+        CHECK (renderAt (p, kSr, 60, 0.3, 0.2) == renderAt (p, kSr, 60, 0.3, 0.2), "preset %d is not repeatable", i);
+    }
+
+    // A few things the presets are meant to do.
+    {   // Triple FM: whole ratios, so the sound stays harmonic; FM Bell: 3.5 x, so it does not
+        const double tri = aliasDb (renderAt (get (2), kSr, 57, 0.75, 1.0), hz (57));
+        const double bell = aliasDb (renderAt (get (6), kSr, 57, 0.75, 0.05), hz (57));
+        std::printf ("Triple FM: non-harmonic energy %.1f dB; FM Bell: %.1f dB\n", tri, bell);
+        CHECK (tri < -50.0, "Triple FM stays harmonic (%.1f dB)", tri);
+        CHECK (bell > tri + 30.0, "FM Bell is inharmonic (%.1f dB)", bell);
+    }
+    {   // Dub Siren: the pitch rises and drops back about twice a second
+        auto tr = pitchTrack (renderAt (get (13), kSr, 60, 2.0, 0.3), 0.02);
+        double lo = 1.0e9, hi = 0.0;
+        for (double f : tr) if (f > 0.0) { lo = std::min (lo, f); hi = std::max (hi, f); }
+        std::printf ("Dub Siren: pitch moves %.0f .. %.0f Hz\n", lo, hi);
+        CHECK (hi / lo > 3.0, "Dub Siren sweeps (%.0f .. %.0f Hz)", lo, hi);
+    }
+    {   // Sync Sweep Lead: the pitch heard stays the note (Osc 1), while the tone sweeps
+        const auto v = renderAt (get (4), kSr, 60, 2.0, 0.3);
+        const double f = fundamentalHz (v, 150.0, 400.0);
+        double lo = 1.0e9, hi = 0.0;
+        const size_t w = 4096;
+        for (size_t pos = 0; pos + w <= v.size(); pos += w)
+        {
+            std::vector<std::complex<double>> a (w);
+            for (size_t k = 0; k < w; ++k) a[k] = v[pos + k];
+            fft (a);
+            double num = 0.0, den = 0.0;
+            for (size_t k = 1; k < w / 2; ++k) { const double m = std::norm (a[k]); num += m * (double) k; den += m; }
+            const double c = num / den * kSr / (double) w;
+            lo = std::min (lo, c); hi = std::max (hi, c);
+        }
+        std::printf ("Sync Sweep Lead: pitch %.1f Hz (C4 %.1f), brightness moves %.0f .. %.0f Hz\n", f, hz (60), lo, hi);
+        CHECK (std::fabs (f / hz (60) - 1.0) < 0.01, "Sync Sweep Lead plays the note (%.1f Hz)", f);
+        CHECK (hi / lo > 1.4, "Sync Sweep Lead's tone sweeps (%.0f .. %.0f Hz)", lo, hi);
+    }
+}
+
 int main()
 {
     testPitchRules();
@@ -815,6 +1138,11 @@ int main()
     testDefaults();
     testNoClicks();
     testTrim();
+    testFingerprint();
+    testLow();
+    testGlide();
+    testDrift();
+    testPresets();
     testCpu();
     std::printf ("engine tests: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

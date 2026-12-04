@@ -1,8 +1,8 @@
 // Every control of Triune, as Logic sees it.
 //
 // IMPORTANT: these ids, their order, ranges and menu lists are fixed from the first build (0.1.0) and must never
-// change. Saved projects and automation refer to them. Controls for milestone 2 (Low, Glide, Drift) are already here
-// (stored, and shown dimmed on the panel) so nothing has to be added in between.
+// change. Saved projects and automation refer to them. Low, Glide and Drift were stored from 0.1.0 (dimmed then) and
+// work from 0.2.0, so nothing had to be added in between.
 // If something must be added one day, add it at the END with ParameterID version 2.
 
 #pragma once
@@ -23,8 +23,8 @@ namespace TrParams
     // Global
     inline constexpr const char* fmType     = "fmType";
     inline constexpr const char* voices     = "voices";
-    inline constexpr const char* glide      = "glide";       // M2
-    inline constexpr const char* drift      = "drift";       // M2
+    inline constexpr const char* glide      = "glide";       // from 0.2.0 (stored since 0.1.0)
+    inline constexpr const char* drift      = "drift";       // from 0.2.0 (stored since 0.1.0)
     inline constexpr const char* pitchSnap  = "pitchSnap";
     inline constexpr const char* pitchScale = "pitchScale";
     inline constexpr const char* pitchKey   = "pitchKey";

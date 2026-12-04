@@ -47,6 +47,13 @@ namespace
         return (v > 0.0049f ? "+" : "") + num + " st";
     }
 
+    // Low range: the oscillator's speed (0.064 .. 16 Hz at Coarse -48 .. +48 with Keys off).
+    juce::String hzText (float hz)
+    {
+        const int decimals = hz < 0.1f ? 3 : (hz < 10.0f ? 2 : 1);
+        return juce::String (hz, decimals) + " Hz";
+    }
+
     // The frame of a section with its title set into the top line.
     void frame (juce::Graphics& g, float x, float y, float w, float h, const juce::String& title)
     {
@@ -101,14 +108,6 @@ namespace
         textIn (g, s, rowFont(), x, y, goldText(), j);
     }
 
-    // The small "M2" tag beside a control that arrives in milestone 2.
-    void laterTag (juce::Graphics& g, float cx, float baseline)
-    {
-        g.setColour (muted().withAlpha (0.8f));
-        g.drawRoundedRectangle (cx - 9.0f, baseline - 8.0f, 18.0f, 11.0f, 5.5f, 0.7f);
-        textIn (g, "M2", font (7.5f, false, 0.4f), cx, baseline, muted(), juce::Justification::centred);
-    }
-
     void scopeBox (juce::Graphics& g, juce::Rectangle<float> r)
     {
         g.setColour (juce::Colour (0xFF0F0F11));
@@ -152,13 +151,18 @@ TroikaPanel::TroikaPanel (TroikaAudioProcessor& p) : proc (p)
     };
     addAndMakeVisible (zoomMenu);
 
-    // Preset row: the Preset menu (milestone 2) and the Quality menu
+    // Preset row: the Preset menu (Init + the factory presets) and the Quality menu
     presetMenu.setName ("Preset");
-    presetMenu.addItem ("Init", 1);
-    presetMenu.setSelectedId (1, juce::dontSendNotification);
+    for (int i = 0; i < proc.getNumPrograms(); ++i)
+        presetMenu.addItem (proc.getProgramName (i), i + 1);
     presetMenu.setBounds (30, 58, 420, 22);
     addAndMakeVisible (presetMenu);
-    setLater (presetMenu);
+    presetMenu.onChange = [this]
+    {
+        const int id = presetMenu.getSelectedId();
+        if (id > 0) proc.setCurrentProgram (id - 1);
+    };
+    updatePresetMenu();
     auto& q = menu (quality, "Quality", { 552, 58, 100, 22 });
     qualityMenu = &q;
     q.changeItemText (3, "8x heavy");                                 // the list's third entry (8x) is the CPU-hungry one
@@ -171,7 +175,7 @@ TroikaPanel::TroikaPanel (TroikaAudioProcessor& p) : proc (p)
         knob (oscId (o, Fine), fx + kFineX, kTuneCy, 14);
         knob (oscId (o, Fm), fx + kFmX, kTuneCy, 14);
         segs (oscId (o, Keys), { "KEYS" }, { fx + kOptX, kTuneCy - 18, TrSegments::optionWidth ("KEYS"), 18 }, Kind::Option);
-        setLater (segs (oscId (o, Low), { "LOW" }, { fx + kOptX, kTuneCy, TrSegments::optionWidth ("LOW"), 18 }, Kind::Option));
+        segs (oscId (o, Low), { "LOW" }, { fx + kOptX, kTuneCy, TrSegments::optionWidth ("LOW"), 18 }, Kind::Option);
         segs (oscId (o, Wave), { juce::String::fromUTF8 (kWaveLists[o][0]), juce::String::fromUTF8 (kWaveLists[o][1]) },
               { fx + 12, kListY, 140, 30 }, Kind::List);
 
@@ -214,8 +218,8 @@ TroikaPanel::TroikaPanel (TroikaAudioProcessor& p) : proc (p)
     segs (pitchSnap, { "OFF", "SEMI", "STEPS" }, { 136, kBY + 31, 216, 20 }, Kind::Pill);
     menu (pitchScale, "Scale", { 30, kBY + 75, 175, 20 });
     menu (pitchKey, "Key", { 217, kBY + 75, 60, 20 });
-    setLater (knob (TrParams::glide, kGlideX, kBY + 80, 12));
-    setLater (knob (TrParams::drift, kDriftX, kBY + 80, 12));
+    knob (TrParams::glide, kGlideX, kBY + 80, 12);
+    knob (TrParams::drift, kDriftX, kBY + 80, 12);
 
     // Envelope and amp
     const char* env[4] = { envAttack, envDecay, envSustain, envRelease };
@@ -237,11 +241,18 @@ TroikaPanel::~TroikaPanel()
     setLookAndFeel (nullptr);
 }
 
-void TroikaPanel::setLater (juce::Component& c)
+// The Preset menu shows the entry chosen last ("Custom" for a project saved before presets existed).
+void TroikaPanel::updatePresetMenu()
 {
-    c.setEnabled (false);
-    setDim (c, true);
-    later.push_back (&c);
+    const int shown = proc.shownPreset();
+    if (shown >= 0)
+        presetMenu.setSelectedId (shown + 1, juce::dontSendNotification);
+    else
+    {
+        presetMenu.setSelectedId (0, juce::dontSendNotification);
+        presetMenu.setText ("Custom", juce::dontSendNotification);
+    }
+    shownPresetId = shown;
 }
 
 juce::Component* TroikaPanel::findControl (const juce::String& id) const
@@ -322,7 +333,10 @@ void TroikaPanel::updateDimming()
     };
     using namespace TrParams;
     for (int o = 0; o < 3; ++o)
+    {
         dim (oscId (o, Fm), P.osc[o].fmFrom == 0);                     // FM depth with no FM route
+        dim (oscId (o, Level), P.osc[o].low);                          // Low range: the oscillator only modulates
+    }
     const bool pulse = P.osc[2].wave == troika::WaveDown;
     dim (oscId (2, Shape), pulse);                                     // Osc 3 pulse: the crossfader does nothing
     dim (o3Pwm, ! pulse);                                              // ... and PWM only works on the pulse
@@ -336,8 +350,24 @@ void TroikaPanel::updateDimming()
 // Reads the newest part of one wave's recording and turns it into points: a steady picture of one or two cycles
 // (starting at a rising crossing of the average), or, for signals too slow for that, the newest 1024 samples.
 // (COMPLICATOR's scope.)
-void TroikaPanel::updateScope (int which)
+void TroikaPanel::updateScope (int which, bool slow)
 {
+    if (slow)
+    {
+        // Low range: the slow recording (about the last 2 seconds), shown whole, newest on the right
+        constexpr int S = troika::Engine::kSlowScopeSize;
+        float sl[S];
+        proc.getEngine().scopeCopySlow (which, sl, S);
+        auto* line = scopeLine[(size_t) which].data();
+        for (int i = 0; i <= kScopeW; ++i)
+        {
+            const double pos = (double) (S - 1) * (double) i / (double) kScopeW;
+            const int k = juce::jlimit (0, S - 2, (int) pos);
+            const float fr = (float) (pos - (double) k);
+            line[i] = sl[k] + (sl[k + 1] - sl[k]) * fr;
+        }
+        return;
+    }
     constexpr int N = 2048;
     float raw[N];
     proc.getEngine().scopeCopy (which, raw, N);
@@ -408,18 +438,25 @@ void TroikaPanel::timerCallback()
         const auto t = qualityMenu->getItemText (qualityMenu->getSelectedItemIndex());     // "8x heavy" also on the closed menu
         if (t.isNotEmpty() && qualityMenu->getText() != t) qualityMenu->setText (t, juce::dontSendNotification);
     }
+    if (proc.shownPreset() != shownPresetId) updatePresetMenu();
     updateDimming();
     const auto areas = liveAreas();
     const auto P = proc.readParams();
     for (int o = 0; o < 3; ++o)
     {
-        const float c = proc.getEngine().playedCoarse (o);
-        if (std::fabs (c - shownCoarse[o]) > 0.004f) { shownCoarse[o] = c; repaint (areas[4 + o]); }
+        // the value under Coarse: the offset played, or in Low range the speed in Hz
+        const float c = P.osc[o].low ? proc.getEngine().playedHz (o) : proc.getEngine().playedCoarse (o);
+        const float tol = P.osc[o].low ? 0.0005f + 0.002f * std::fabs (c) : 0.004f;
+        if (P.osc[o].low != shownLow[o] || std::fabs (c - shownCoarse[o]) > tol)
+        {
+            shownCoarse[o] = c; shownLow[o] = P.osc[o].low;
+            repaint (areas[4 + o]);
+        }
         if (P.osc[o].wave != shownWave[o]) { shownWave[o] = P.osc[o].wave; repaint (areas[7 + o]); }
     }
     for (int w = 0; w < 4; ++w)
     {
-        updateScope (w);
+        updateScope (w, w < 3 && P.osc[w].low);
         repaint (areas[w]);
     }
 }
@@ -454,7 +491,6 @@ void TroikaPanel::paintArt (juce::Graphics& g)
 
     // Preset row
     frame (g, 14.5f, 48.5f, 651.0f, 36.0f, juce::String::fromUTF8 ("PRESET  \xc2\xb7  QUALITY"));
-    laterTag (g, 466.0f, 72.5f);
     rowTitle (g, "QUALITY", 542.0f, 73.5f, J::centredRight);
 
     // The trunks: each oscillator's output runs down through the routes into its Level
@@ -469,7 +505,6 @@ void TroikaPanel::paintArt (juce::Graphics& g)
         label (g, "COARSE", fx + kCoarseX, kTuneCy + 35.0f);
         label (g, "FINE", fx + kFineX, kTuneCy + 35.0f);
         label (g, "FM", fx + kFmX, kTuneCy + 35.0f);
-        laterTag (g, fx + 196.0f, kTuneCy + 29.0f);
         rowTitle (g, "WAVE", fx + 14.0f, kWaveTitleY);
         if (o == 2)
             label (g, "PWM", fx + kPwmX, kEndLabelY);
@@ -516,9 +551,8 @@ void TroikaPanel::paintArt (juce::Graphics& g)
     rowTitle (g, "PITCH SNAP", 136.0f, kBY + 24.0f);
     rowTitle (g, "SCALE", 30.0f, kBY + 68.0f);
     rowTitle (g, "KEY", 217.0f, kBY + 68.0f);
-    label (g, "GLIDE", kGlideX, kBY + 104.0f, J::centred, muted().withAlpha (0.6f));
-    label (g, "DRIFT", kDriftX, kBY + 104.0f, J::centred, muted().withAlpha (0.6f));
-    laterTag (g, 324.0f, kBY + 63.0f);
+    label (g, "GLIDE", kGlideX, kBY + 104.0f);
+    label (g, "DRIFT", kDriftX, kBY + 104.0f);
 
     // Envelope and amp: the envelope works the amp on the mix line
     frame (g, kAX, kBY, 289.0f, kBH, juce::String::fromUTF8 ("ENVELOPE  \xc2\xb7  AMP"));
@@ -550,8 +584,9 @@ void TroikaPanel::paintOverChildren (juce::Graphics& g)
     for (int o = 0; o < 3; ++o)
     {
         trace (oscScope (o), scopeLine[(size_t) o].data(), kScopeW, 1.0f);
-        // the Coarse value (the offset really played, after Pitch Snap / Scale)
-        textIn (g, semisText (shownCoarse[o] > 1.0e8f ? 0.0f : shownCoarse[o]), font (10.0f, false, 0.2f),
+        // the Coarse value (the offset really played, after Pitch Snap / Scale), or in Low range the speed in Hz
+        const float cv = shownCoarse[o] > 1.0e8f ? 0.0f : shownCoarse[o];
+        textIn (g, shownLow[o] ? hzText (cv) : semisText (cv), font (10.0f, false, 0.2f),
                 kOX[o] + kCoarseX, kTuneCy + 47.0f, muted(), juce::Justification::centred);
         // the crossfader's two ends: the pair the Wave toggle has chosen (dimmed with the fader on Osc 3's pulse)
         const int w = juce::jlimit (0, 1, shownWave[o] < 0 ? 0 : shownWave[o]);

@@ -5,6 +5,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <troika/Engine.h>
+#include <troika/Presets.h>
 #include "Parameters.h"
 
 class TroikaAudioProcessor : public juce::AudioProcessor
@@ -27,13 +28,15 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 10.0; }   // the longest Release
 
-    // Programs = the Preset menu. In 0.1.0 only "Init" (every control at its default, except Pitch Snap, Scale, Key and
-    // Quality); the factory presets arrive in milestone 2.
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
+    // Programs = the Preset menu: 0 is "Init" (every control at its default), then the factory presets (engine Presets.h).
+    // A preset never changes Pitch Snap, Scale, Key or Quality.
+    int getNumPrograms() override { return troika::presets::kNumPresets; }
+    int getCurrentProgram() override { return programIndex.load(); }
     void setCurrentProgram (int) override;
-    const juce::String getProgramName (int) override { return "Init"; }
+    const juce::String getProgramName (int i) override { return troika::presets::name (juce::jlimit (0, getNumPrograms() - 1, i)); }
     void changeProgramName (int, const juce::String&) override {}
+    // The Preset menu entry chosen last (saved with the project), or -1 for a project saved before presets ("Custom").
+    int shownPreset() const { return presetShown.load(); }
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
@@ -52,10 +55,12 @@ public:
 
 private:
     void handleMidi (const juce::MidiMessage&);
+    void applyParams (const troika::Params&);          // sets every control a preset sets
 
     juce::AudioProcessorValueTreeState apvts;
     troika::Engine engine;
     std::atomic<int> zoom { kDefaultZoom };
+    std::atomic<int> programIndex { 0 }, presetShown { 0 };
 
     // Fast access to the current control values (audio thread).
     std::atomic<float>* osc[3][TrParams::kNumOscControls] {};

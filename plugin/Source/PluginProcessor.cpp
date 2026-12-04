@@ -41,17 +41,56 @@ troika::Params TroikaAudioProcessor::readParams() const
     return P;
 }
 
-void TroikaAudioProcessor::setCurrentProgram (int)
+namespace
 {
-    // "Init": every control back to its default, except the player's own pitch and quality set-up.
-    for (auto* base : getParameters())
-        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (base))
-        {
-            const auto& id = p->paramID;
-            if (id == TrParams::pitchSnap || id == TrParams::pitchScale || id == TrParams::pitchKey || id == TrParams::quality)
-                continue;
-            p->setValueNotifyingHost (p->getDefaultValue());
-        }
+    // The four controls a preset leaves alone: the player's own pitch and quality set-up.
+    bool isPlayersSetting (const juce::String& id)
+    {
+        return id == TrParams::pitchSnap || id == TrParams::pitchScale || id == TrParams::pitchKey || id == TrParams::quality;
+    }
+}
+
+void TroikaAudioProcessor::applyParams (const troika::Params& P)
+{
+    using namespace TrParams;
+    auto set = [this] (const char* id, float value)
+    {
+        jassert (! isPlayersSetting (id));
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+    };
+    auto flag = [] (bool b) { return b ? 1.0f : 0.0f; };
+    for (int o = 0; o < 3; ++o)
+    {
+        const auto& op = P.osc[o];
+        set (oscId (o, Coarse), op.coarse);         set (oscId (o, Fine), op.fine);
+        set (oscId (o, Fm), op.fm);                 set (oscId (o, Keys), flag (op.keys));
+        set (oscId (o, Low), flag (op.low));        set (oscId (o, Wave), (float) op.wave);
+        set (oscId (o, Shape), op.shape);           set (oscId (o, FmFrom), (float) op.fmFrom);
+        set (oscId (o, SyncFrom), (float) op.syncFrom); set (oscId (o, Level), op.level);
+    }
+    set (o3Pwm, P.pwm); set (o3PwmFrom, (float) P.pwmFrom); set (o3PwmAmount, P.pwmAmount);
+    set (TrParams::fmType, (float) P.fmType); set (TrParams::voices, (float) P.voices);
+    set (TrParams::glide, P.glide); set (TrParams::drift, P.drift);
+    set (envAttack, P.envAttack); set (envDecay, P.envDecay); set (envSustain, P.envSustain); set (envRelease, P.envRelease);
+    set (TrParams::ampMode, (float) P.ampMode); set (TrParams::velocity, P.velocity); set (TrParams::volume, P.volume);
+}
+
+void TroikaAudioProcessor::setCurrentProgram (int index)
+{
+    index = juce::jlimit (0, getNumPrograms() - 1, index);
+    if (index == 0)
+    {
+        // "Init": every control back to its default, except the player's own pitch and quality set-up.
+        for (auto* base : getParameters())
+            if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (base))
+                if (! isPlayersSetting (p->paramID))
+                    p->setValueNotifyingHost (p->getDefaultValue());
+    }
+    else
+        applyParams (troika::presets::get (index));
+    programIndex = index;
+    presetShown = index;
 }
 
 void TroikaAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -121,6 +160,8 @@ void TroikaAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("zoom", zoom.load(), nullptr);
+    if (presetShown.load() >= 0)
+        state.setProperty ("preset", presetShown.load(), nullptr);       // which Preset menu entry was chosen last
     if (auto xml = state.createXml())
     {
         xml->setAttribute ("pluginVersion", JucePlugin_VersionString);
@@ -136,6 +177,10 @@ void TroikaAudioProcessor::setStateInformation (const void* data, int sizeInByte
             const auto tree = juce::ValueTree::fromXml (*xml);
             apvts.replaceState (tree);
             if (tree.hasProperty ("zoom")) setZoom ((int) tree["zoom"]);
+            // Projects saved before presets existed (0.1.0) have no "preset" entry: the menu then shows "Custom".
+            const int shown = tree.hasProperty ("preset") ? juce::jlimit (0, getNumPrograms() - 1, (int) tree["preset"]) : -1;
+            presetShown = shown;
+            programIndex = juce::jmax (0, shown);
         }
 }
 

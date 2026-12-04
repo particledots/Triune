@@ -5,7 +5,8 @@ linear FM and hard sync between them, and a built-in mixer. Inspired by the Inst
 no Instruō code or artwork, and is not affiliated with Instruō. The troika is an analog module with no published
 firmware; its manual was used only to understand what the controls do.
 
-Status: **milestone 1 (version 0.1.0) finished: tested in Logic on both Macs and works.** Next: milestone 2.
+Status: **milestone 2 (version 0.2.0, the last milestone) built; every check in Actions green; waiting for the test in
+Logic on the Intel Mac.** Milestone 1 (0.1.0) was tested on both Macs and works.
 
 ## The panel
 
@@ -23,10 +24,11 @@ the Amp on it, and the mix runs into Volume.
 The panel is 680 x 728 units and opens at 100%. The **Zoom** menu (top right) offers 75%, 100%, 125%, 150% and 200%, and
 is saved with the project. The fixed artwork is drawn once into a stored picture; 30 times a second only the four scopes,
 the three Coarse values and the crossfader end names are redrawn, and nothing is drawn while the window is closed.
+In Low range an oscillator's Coarse value shows its speed in Hz, and its scope shows about the last 2 seconds.
 
 A control that does nothing at the moment is dimmed but still works (so it can be set up in advance): an FM depth with no
-FM route, Osc 3's crossfader on the pulse, Osc 3's PWM controls on Sine-Ramp, and the envelope, Velocity and Voices in
-Drone. Controls that arrive in milestone 2 are dimmed, switched off and tagged "M2": the Preset menu, Low, Glide, Drift.
+FM route, Osc 3's crossfader on the pulse, Osc 3's PWM controls on Sine-Ramp, the envelope, Velocity and Voices in
+Drone, and the Level of an oscillator in Low range (it only modulates). Since 0.2.0 nothing is tagged "M2" any more.
 
 ## What works (milestone 1)
 
@@ -60,6 +62,46 @@ Drone. Controls that arrive in milestone 2 are dimmed, switched off and tagged "
 - **Scopes**: each oscillator's wave (of the newest voice; with no note held one voice keeps running silently so the
   scopes always show the waves) and the mix. They record only while the panel is open.
 
+## What is new in milestone 2
+
+- **Preset menu**: Init and 13 factory presets (below). A preset sets every control that makes the sound and never
+  changes Pitch Snap, Scale, Key or Quality. They are level matched: one note (C4, velocity 100) plays within 1.5 dB of
+  Init (about -24 dB RMS), and within 4 dB at C1 and C6, at 44.1, 48 and 96 kHz and at every Quality. The menu shows the
+  last preset chosen and is saved with the project; a project saved by 0.1.0 shows "Custom". Logic's own preset list
+  shows the same entries.
+- **Low** (each oscillator): 7 octaves down, the same depth as COMPLICATOR's LFO mode. Keys off: about 1 Hz at Coarse 0,
+  0.06 Hz at -48, 16 Hz at +48 (Fine works too). Keys on: the speed follows the note (C4: 2 Hz). Every FM, Sync and PWM
+  route works with it, so an oscillator can sweep PWM, add vibrato or sweep a synced oscillator. An oscillator in Low
+  range only modulates: it is taken out of the mix (faded, no click; its Level is dimmed), because a slow wave in the mix
+  would only come through as thumps and ticks.
+- **Glide**: 0 = off, up to about 2 seconds. Each voice slides from the note it last played (like an analog poly synth;
+  a voice's first note does not slide); in Mono it slides from the previous note. Only oscillators that follow the keys
+  slide.
+- **Drift**: slow random pitch wander, separate for every oscillator of every voice (a new direction every 0.4 to 1.2
+  seconds, smoothed). Small settings give a few cents; full wanders about ±20 cents. Same settings, same wander.
+- With Low off and Glide and Drift at 0, 0.2.0 sounds **bit for bit** like 0.1.0 (the engine test compares five recorded
+  performances with fingerprints made by the 0.1.0 engine).
+- No control was added, renamed or changed: the 48 controls are those of 0.1.0.
+
+### The presets
+
+| # | Preset | What it is |
+|---|---|---|
+| 0 | Init | Every control at its default: three ramps, Osc 2 a little sharp, Osc 3 an octave down. |
+| 1 | Detuned East Coast | Manual: Detuned East Coast Synth Voice. Three ramps at the same pitch, two slightly detuned (chorus), a little Drift; the envelope is the VCA (Triune has no filter). |
+| 2 | Triple FM | Manual: Triple FM Synth Voice. Osc 2's sine modulates Osc 1's sine (the only one heard), Osc 3's sine modulates Osc 2. Osc 3 is an octave up so Osc 2's wave carries no DC (linear FM shifts the pitch by the input's DC, which put Osc 1 out of tune with the ratios the other way round). |
+| 3 | Polyphonic East Coast | Manual: Polyphonic East Coast Synth Voice. The module plays three notes from three keyboards, one per oscillator; Triune cannot do that (it is on the Later list), so here all three play in unison on three different waves (square, sine with a little square, narrow pulse) on each of 6 voices. |
+| 4 | Sync Sweep Lead | Osc 2's ramp hard-synced to Osc 1; Osc 3 in Low range (0.7 Hz) sweeps Osc 2's pitch, so the synced tone sweeps by itself. Mono, glide. |
+| 5 | Slow PWM Pad | Osc 3's pulse, its width swept by Osc 1 in Low range (a 0.5 Hz sine); a ramp an octave down; slow attack and release, Drift. 6 voices. |
+| 6 | FM Bell | Osc 1's sine modulated at 3.5 times its frequency (inharmonic), a quiet sine two octaves up; struck, long decay. |
+| 7 | Hollow Organ | A square, a sine an octave up and a sine an octave and a fifth up; full sustain, no velocity. |
+| 8 | Vibrato Flute | Osc 1 between sine and triangle with a gentle vibrato from Osc 3 in Low range (5 Hz), a quiet triangle an octave up. Mono, a little glide. |
+| 9 | Glide Bass | A ramp an octave down, a square two octaves down, a sine an octave down. Mono, glide. |
+| 10 | PWM Brass | Osc 3's pulse with the envelope moving its width, two ramps (one slightly sharp); velocity. |
+| 11 | Through-Zero Metal | Osc 1 frequency-modulated through zero by a sine a tritone up (inharmonic), a quiet narrow pulse an octave down. |
+| 12 | Drifting Drone | Drone (always sounding at the last note): a ramp an octave down and a pulse a fifth above it, its width swept very slowly by Osc 2 in Low range (0.3 Hz); strong Drift. |
+| 13 | Dub Siren | Osc 1 frequency-modulated by Osc 2's ramp in Low range (2 Hz): the pitch rises and drops back twice a second. Mono. |
+
 ### CPU and the Quality menu
 
 Measured by the engine test on the GitHub Linux machine (busy patch: all three oscillators mixed, FM and sync routes on,
@@ -83,8 +125,9 @@ Aliasing (non-harmonic energy, Osc 1 ramp at note 100, about 2.6 kHz): 2x about 
 1. **Milestone 1 (0.1.0)**: repo, build, installer, the real panel, three oscillators with Wave, crossfaders, PWM, the FM,
    Sync and PWM routes, mixer, Voices, envelope, Velocity, Volume, Quality, Pitch Snap / Scale / Key, the complete
    control list. Tested on both Macs.
-2. **Milestone 2 (0.2.0)**: factory presets (Init, the manual's three patches, about 10 of my own, level matched; never
-   touching Snap, Scale, Key or Quality), Low range per oscillator, Glide, Drift. Tested on the Intel Mac.
+2. **Milestone 2 (0.2.0)**: factory presets (Init, the manual's three patches, 10 of my own, level matched; never
+   touching Snap, Scale, Key or Quality), Low range per oscillator, Glide, Drift. No new controls. To be tested on the
+   Intel Mac.
 
 How the module maps to the plugin: Coarse / Fine are the same; the 1V/Oct inputs are the notes played; the 1V/Oct Link
 toggles become a Keys lamp on each oscillator (with one keyboard, passing Osc 1's input down the chain is the same as
@@ -115,14 +158,23 @@ Every push runs the **Build Triune** workflow (GitHub Actions). Nothing is compi
    aliasing per waveform and per Quality; sync locks to its source; FM at a whole ratio stays harmonic; 150 random route
    set-ups (loops, both FM types, every quality) stay bounded; voice limits, stealing without clicks, Mono, Drone,
    Velocity; finished voices cost nothing; the first-load sound; switching Wave and Quality while playing does not click;
-   heavy random automation; skipping unused waveforms is bit-identical; CPU limits.
+   heavy random automation; skipping unused waveforms is bit-identical; CPU limits. From 0.2.0: with Low, Glide and
+   Drift off the sound is bit-identical to 0.1.0 (five recorded performances); Low speeds (Keys on and off), Low out of
+   the mix, switching Low without clicks (also while running), a Low oscillator sweeping PWM and giving vibrato; Glide
+   timing, no glide on a voice's first note or on Keys-off oscillators; Drift amount, each oscillator its own wander,
+   repeatable; every preset in range, audible, below clipping, level matched (3 notes, 3 sample rates, 3 qualities),
+   repeatable; Triple FM harmonic, FM Bell inharmonic, Dub Siren sweeping, Sync Sweep Lead on the note while its tone
+   sweeps.
 2. **Plugin-layer check** (`TroikaCheck`, Linux, no host): the control list against `check/golden/layout-0.1.0.txt`;
-   saved projects (this version's, and `check/golden/state-0.1.0.xml`, a project saved by 0.1.0, restored exactly);
-   Init; Quality loudness and switching; the panel at every zoom (window size, the title between its ornaments measured
-   in the drawn pixels), every text fits and none touches another, no controls overlap, every control is on the panel,
-   M2 controls dimmed and off, the right controls dimmed now, route lamps and Zoom menu work, recording stops when the
-   panel closes; the stored artwork is used and the live update costs much less than drawing the whole panel; heavy
-   automation. The run uploads **panel-pictures**.
+   saved projects (this version's, and `check/golden/state-0.1.0.xml` and `state-0.2.0.xml`, projects saved by 0.1.0
+   and 0.2.0, restored exactly; 0.1.0 shows "Custom" in the Preset menu, 0.2.0 the preset it saved); Init; every preset
+   sets exactly its values and never touches Snap, Scale, Key or Quality, the chosen preset is saved with the project,
+   Low works through the plugin; Quality loudness and switching; the panel at every zoom (window size, the title between
+   its ornaments measured in the drawn pixels), every text fits and none touches another, no controls overlap, every
+   control is on the panel, no M2 tags or dimming left, the right controls dimmed now, Low dims its Level and shows Hz,
+   the Preset menu applies presets and follows Logic, route lamps and Zoom menu work, recording stops when the panel
+   closes; the stored artwork is used and the live update costs much less than drawing the whole panel; heavy
+   automation (with presets). The run uploads **panel-pictures** (also three presets).
 3. **macOS build**: AU and VST3, universal (Apple Silicon and Intel), ad-hoc signed, Apple's **auval**, **pluginval**
    (strictness 5, AU and VST3), and the package with the shared installer (checked byte-identical) and INSTALL.txt.
 
@@ -137,6 +189,9 @@ Every push runs the **Build Triune** workflow (GitHub Actions). Nothing is compi
   0.3.1**: the knob, switch and menu controls, the stored-artwork drawing, the check program's structure, the workflow,
   the README / CHANGELOG style, and the shared installer (unchanged).
 - New: the voices, the crossfade stage, Osc 3's pulse and PWM route, the route matrix and its panel, the four scopes.
+- 0.2.0: the preset mechanism (programs, "preset" saved with the project, "Custom" for old projects) follows COMPLICATOR;
+  Low range uses COMPLICATOR's LFO-mode depth (7 octaves). New: the presets, the Low mute and slow scopes, Glide, Drift
+  and the fingerprint test.
 
 ## Folders
 

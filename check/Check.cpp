@@ -4,12 +4,15 @@
 //      menu lists). From 0.1.0 on nothing may be renamed, reordered, re-ranged or removed; new controls only at the end.
 //   2. Saved projects: this version's state comes back exactly (with the zoom), and a project saved by every earlier
 //      version (golden/state-<version>.xml, written once by that version) loads with every control as it was saved.
-//   3. "Init" sets every control to its default and leaves Pitch Snap, Scale, Key and Quality alone.
+//   3. The programs (Preset menu): Init sets every control to its default, each factory preset sets exactly what the
+//      engine's Presets.h says; none touches Pitch Snap, Scale, Key or Quality; the chosen preset is saved with the
+//      project (a 0.1.0 project shows "Custom").
 //   4. Quality 2x / 4x / 8x: every setting is audible at the same loudness; changing it while playing does not click.
 //   5. The panel: opens at every zoom with the right window size; "TRIUNE" fits between its ornaments at every zoom
 //      (measured in the drawn pixels); every text fits and none touches another; no controls overlap; every menu entry
-//      and switch label fits; milestone-2 controls are dimmed and switched off, the rest work; the route lamps and the
-//      Zoom menu work; the panel stops recording when it closes.
+//      and switch label fits; nothing is dimmed or switched off at first load except what does nothing yet; the Preset
+//      menu, Low (dims the Level, shows the speed in Hz), the route lamps and the Zoom menu work; the panel stops
+//      recording when it closes.
 //   6. Drawing: the fixed artwork is a stored picture; the live update costs much less than drawing the whole panel.
 //   7. Heavy random automation through the plugin stays finite and bounded.
 //   8. CPU of the whole plugin layer (information).
@@ -18,6 +21,7 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include <troika/Presets.h>
 
 #include <algorithm>
 #include <chrono>
@@ -43,8 +47,9 @@ static int checks = 0, failures = 0;
         }                                                                  \
     } while (0)
 
-static constexpr int kShippedControls = 48;          // 0.1.0
-static const char* const kVersions[] = { "0.1.0" };  // every version whose saved state is stored in golden/
+static constexpr int kShippedControls = 48;                   // 0.1.0 (0.2.0 added none)
+static const char* const kVersions[] = { "0.1.0", "0.2.0" };  // every version whose saved state is stored in golden/
+static constexpr int kGoldenPreset = 5;                       // the preset chosen in state-0.2.0.xml (then every control moved)
 
 static std::vector<juce::RangedAudioParameter*> allParams (TroikaAudioProcessor& proc)
 {
@@ -105,10 +110,14 @@ static void testControlList (TroikaAudioProcessor& proc, const juce::File& golde
     std::printf ("control list: %d controls, first %d identical to 0.1.0\n", now.size(), same);
 }
 
-// A saved state in the shape this version writes, every control at a random value (written once per version).
+// A saved state in the shape this version writes, a preset chosen and then every control at a random value (written
+// once per version; an existing file is never replaced).
 static void writeGoldenState (const juce::File& goldenDir)
 {
+    const auto f = goldenDir.getChildFile (juce::String ("state-") + JucePlugin_VersionString + ".xml");
+    if (f.existsAsFile()) { std::printf ("%s exists: not replaced\n", f.getFullPathName().toRawUTF8()); return; }
     TroikaAudioProcessor proc;
+    proc.setCurrentProgram (kGoldenPreset);
     std::mt19937 g (2026u);
     for (auto* p : allParams (proc))
         p->setValueNotifyingHost (std::uniform_real_distribution<float> (0.0f, 1.0f) (g));
@@ -117,7 +126,6 @@ static void writeGoldenState (const juce::File& goldenDir)
     proc.getStateInformation (block);
     if (auto xml = juce::AudioProcessor::getXmlFromBinary (block.getData(), (int) block.getSize()))
     {
-        const auto f = goldenDir.getChildFile (juce::String ("state-") + JucePlugin_VersionString + ".xml");
         xml->writeTo (f);
         std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
     }
@@ -176,6 +184,15 @@ static void testSavedProjects (const juce::File& goldenDir)
         }
         CHECK (checked >= kShippedControls && wrong == 0, "project saved by %s: %d controls restored, %d wrong", version, checked, wrong);
         CHECK (loaded.getZoom() == (xml->hasAttribute ("zoom") ? xml->getIntAttribute ("zoom") : TroikaAudioProcessor::kDefaultZoom), "%s: zoom", version);
+        // the Preset menu: 0.1.0 had no presets ("Custom"); 0.2.0 saved the preset chosen
+        const int wantPreset = juce::String (version) == "0.1.0" ? -1 : kGoldenPreset;
+        CHECK (loaded.shownPreset() == wantPreset, "%s: the Preset menu shows %d (%d)", version, wantPreset, loaded.shownPreset());
+        if (wantPreset < 0)
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> ed (loaded.createEditor());
+            auto* e = dynamic_cast<TroikaAudioProcessorEditor*> (ed.get());
+            CHECK (e != nullptr && e->getPanel().getPresetMenu().getText() == "Custom", "%s: the Preset menu reads Custom", version);
+        }
         std::printf ("saved project of %s: %d controls restored exactly\n", version, checked);
     }
     // A fresh instance plays at 4x and opens at 100 %
@@ -233,7 +250,6 @@ static void testInit()
     const auto P = proc.readParams();
     CHECK (notDefault == 0, "Init: %d controls not at their default", notDefault);
     CHECK (P.snap == 2 && P.scale == 5 && P.key == 7 && P.quality == 2, "Init leaves Snap / Scale / Key / Quality alone");
-    CHECK (proc.getNumPrograms() == 1 && proc.getProgramName (0) == "Init", "one program, Init (presets come in milestone 2)");
 }
 
 // ------------------------------------------------------------------------------------------------ audio helpers
@@ -285,6 +301,66 @@ static bool finiteAndBounded (const std::vector<float>& v, double limit, double&
     maxAbs = 0.0;
     for (float x : v) { if (! std::isfinite (x)) return false; maxAbs = std::max (maxAbs, (double) std::fabs (x)); }
     return maxAbs < limit;
+}
+
+// Each factory preset sets exactly the engine's preset values (as stored by the controls) and leaves the player's
+// Pitch Snap, Scale, Key and Quality alone; the chosen one is remembered with the project.
+static void testPresets()
+{
+    TroikaAudioProcessor fresh;
+    CHECK (fresh.getNumPrograms() == presets::kNumPresets && fresh.getCurrentProgram() == 0 && fresh.shownPreset() == 0,
+           "%d programs, a new instance on Init", fresh.getNumPrograms());
+    int wrongNames = 0, wrongPresets = 0;
+    for (int i = 0; i < presets::kNumPresets; ++i)
+    {
+        if (fresh.getProgramName (i) != presets::name (i)) ++wrongNames;
+        TroikaAudioProcessor proc;
+        std::mt19937 g (500u + (unsigned) i);
+        for (auto* p : allParams (proc)) p->setValueNotifyingHost (std::uniform_real_distribution<float> (0.0f, 1.0f) (g));
+        const Params before = proc.readParams();
+        proc.setCurrentProgram (i);
+        const Params got = proc.readParams(), want = presets::get (i);
+        auto near = [] (float x, float y) { return std::fabs (x - y) < 1.0e-4f; };
+        bool same = true;
+        for (int o = 0; o < 3; ++o)
+        {
+            const auto &a = want.osc[o], &b = got.osc[o];
+            same = same && near (a.coarse, b.coarse) && near (a.fine, b.fine) && near (a.fm, b.fm) && a.keys == b.keys && a.low == b.low
+                && a.wave == b.wave && near (a.shape, b.shape) && a.fmFrom == b.fmFrom && a.syncFrom == b.syncFrom && near (a.level, b.level);
+        }
+        same = same && near (want.pwm, got.pwm) && want.pwmFrom == got.pwmFrom && near (want.pwmAmount, got.pwmAmount) && want.fmType == got.fmType
+            && want.voices == got.voices && near (want.glide, got.glide) && near (want.drift, got.drift)
+            && near (want.envAttack, got.envAttack) && near (want.envDecay, got.envDecay) && near (want.envSustain, got.envSustain)
+            && near (want.envRelease, got.envRelease) && want.ampMode == got.ampMode && near (want.velocity, got.velocity) && near (want.volume, got.volume);
+        const bool kept = got.snap == before.snap && got.scale == before.scale && got.key == before.key && got.quality == before.quality;
+        if (! same || ! kept || proc.getCurrentProgram() != i || proc.shownPreset() != i)
+            if (++wrongPresets < 5) std::printf ("  preset %d (%s): values %s, Snap/Scale/Key/Quality %s\n", i, presets::name (i),
+                                                 same ? "right" : "WRONG", kept ? "kept" : "CHANGED");
+    }
+    CHECK (wrongNames == 0, "%d program names differ from the presets", wrongNames);
+    CHECK (wrongPresets == 0, "%d presets set the wrong values or touch Snap / Scale / Key / Quality", wrongPresets);
+
+    // remembered with the project, also after editing a control
+    TroikaAudioProcessor a;
+    a.setCurrentProgram (4);
+    setReal (param (a, "o1Coarse"), 5.0f);
+    juce::MemoryBlock block;
+    a.getStateInformation (block);
+    TroikaAudioProcessor b;
+    b.setStateInformation (block.getData(), (int) block.getSize());
+    CHECK (b.shownPreset() == 4 && b.getCurrentProgram() == 4, "the chosen preset is saved with the project (%d)", b.shownPreset());
+    CHECK (std::fabs (realValue (param (b, "o1Coarse")) - 5.0f) < 1.0e-3f, "an edit after choosing a preset is kept");
+    // through the plugin: Slow PWM Pad puts Osc 1 in Low range (Keys off, Coarse -12: MIDI note 36 / 128, 0.51 Hz)
+    {
+        Runner r;
+        r.proc.setCurrentProgram (5);
+        r.noteOn (60);
+        r.run (100);
+        const double want = 440.0 * std::pow (2.0, (36.0 - 69.0) / 12.0) / 128.0, got = r.proc.getEngine().playedHz (0);
+        CHECK (std::fabs (got / want - 1.0) < 1.0e-3, "Slow PWM Pad through the plugin: Osc 1 at %.3f Hz (expected %.3f)", got, want);
+    }
+    std::printf ("presets: %d programs (Init + %d), each sets its values, none touches Snap / Scale / Key / Quality, saved with the project\n",
+                 presets::kNumPresets, presets::kNumPresets - 1);
 }
 
 // ------------------------------------------------------------------------------------------------ 4. quality
@@ -463,20 +539,21 @@ static void testPanel()
     }
     CHECK (missing == 0, "%d controls not on the panel", missing);
 
-    // Milestone-2 controls: dimmed and switched off; Preset menu among them
-    const juce::StringArray laterIds { "o1Low", "o2Low", "o3Low", "glide", "drift" };
-    int laterOk = 0;
-    for (const auto& id : laterIds)
-        if (auto* c = panel.findControl (id)) if (! c->isEnabled() && dimOf (*c) < 0.99f) ++laterOk;
-    CHECK (laterOk == laterIds.size() && (int) panel.laterControls().size() == laterIds.size() + 1, "milestone-2 controls dimmed and off (%d of %d)", laterOk, laterIds.size());
+    // The milestone-2 controls work now: enabled and fully lit (no "M2" left)
+    {
+        int lit = 0;
+        for (const char* id : { "o1Low", "o2Low", "o3Low", "glide", "drift" })
+            if (auto* c = panel.findControl (id)) if (c->isEnabled() && dimOf (*c) > 0.99f) ++lit;
+        auto& pm = panel.getPresetMenu();
+        CHECK (lit == 5 && pm.isEnabled() && dimOf (pm) > 0.99f, "Low, Glide, Drift and the Preset menu are enabled and lit (%d of 5)", lit);
+        CHECK (pm.getNumItems() == presets::kNumPresets && pm.getText() == "Init", "Preset menu: %d entries, shows %s", pm.getNumItems(), pm.getText().toRawUTF8());
+    }
     // At first load, dimmed because they do nothing yet: the FM depths (no FM route), Osc 3's PWM controls (Osc 3 is on
     // Sine-Ramp). Everything else is fully lit and working.
     const juce::StringArray dimNow { "o1Fm", "o2Fm", "o3Fm", "o3Pwm", "o3PwmAmount", "o3PwmFrom:1", "o3PwmFrom:2", "o3PwmFrom:3", "o3PwmFrom:4" };
     int wrongDim = 0;
     for (auto* c : controls)
     {
-        const bool isLater = std::find (panel.laterControls().begin(), panel.laterControls().end(), c) != panel.laterControls().end();
-        if (isLater) continue;
         const bool shouldDim = dimNow.contains (c->getName());
         const bool dimmed = dimOf (*c) < 0.99f;
         if (! c->isEnabled() || shouldDim != dimmed)
@@ -492,6 +569,29 @@ static void testPanel()
     setReal (param (proc, "ampMode"), 1.0f);
     panel.tickNow();
     CHECK (dimOf (*panel.findControl ("envAttack")) < 0.99f && dimOf (*panel.findControl ("voices")) < 0.99f, "Drone dims the envelope and Voices");
+    setReal (param (proc, "ampMode"), 0.0f);
+    // Low range: the oscillator's Level dims and the value under Coarse shows its speed in Hz
+    CHECK (! panel.showsHz (1), "Osc 2 shows semitones");
+    setReal (param (proc, "o2Low"), 1.0f);
+    panel.tickNow();
+    CHECK (dimOf (*panel.findControl ("o2Level")) < 0.99f && dimOf (*panel.findControl ("o1Level")) > 0.99f && panel.showsHz (1),
+           "Osc 2 in Low range: its Level dimmed, its speed shown in Hz");
+    setReal (param (proc, "o2Low"), 0.0f);
+    panel.tickNow();
+    CHECK (dimOf (*panel.findControl ("o2Level")) > 0.99f && ! panel.showsHz (1), "Low off again: Level lit, semitones shown");
+    // Choosing a preset from the menu applies it
+    {
+        auto& pm = panel.getPresetMenu();
+        pm.setSelectedId (7, juce::sendNotificationSync);           // entry 6: FM Bell
+        CHECK (proc.getCurrentProgram() == 6 && juce::roundToInt (realValue (param (proc, "o1FmFrom"))) == 1, "choosing FM Bell in the Preset menu applies it");
+        proc.setCurrentProgram (12);                                 // chosen by Logic: the menu follows
+        panel.tickNow();
+        CHECK (pm.getText() == presets::name (12), "the Preset menu follows a preset chosen in Logic (%s)", pm.getText().toRawUTF8());
+        proc.setCurrentProgram (0);
+        setReal (param (proc, "o3Wave"), 1.0f);
+        setReal (param (proc, "o2FmFrom"), 2.0f);
+        panel.tickNow();
+    }
 
     // Route lamps: a click chooses the source, a second click turns the route off
     if (auto* l = dynamic_cast<TrRouteLamp*> (panel.findControl ("o1SyncFrom:2")))
@@ -582,7 +682,7 @@ static void testAutomation()
             for (auto* p : ps)
                 if (std::uniform_int_distribution<int> (0, 5) (g) == 0)
                     p->setValueNotifyingHost (std::uniform_real_distribution<float> (0.0f, 1.0f) (g));
-            if (b % 37 == 0) r.proc.setCurrentProgram (0);
+            if (b % 37 == 0) r.proc.setCurrentProgram ((b / 37) % presets::kNumPresets);
             if (b % 7 == 0) r.noteOn (36 + std::uniform_int_distribution<int> (0, 48) (g), 100);
             if (b % 11 == 0) r.noteOff (36 + std::uniform_int_distribution<int> (0, 48) (g), 200);
             r.run (1);
@@ -617,12 +717,12 @@ static void testCpu()
 static void writeSnapshots (const juce::File& dir)
 {
     dir.createDirectory();
-    auto shoot = [&] (Runner& r, const char* name, int zoom, std::vector<int> notes)
+    auto shoot = [&] (Runner& r, const char* name, int zoom, std::vector<int> notes, int blocks = 60)
     {
         r.proc.setZoom (zoom);
         std::unique_ptr<juce::AudioProcessorEditor> editor (r.proc.createEditor());
         for (int n : notes) r.noteOn (n);
-        r.run (60);
+        r.run (blocks);
         if (auto* e = dynamic_cast<TroikaAudioProcessorEditor*> (editor.get())) e->getPanel().tickNow();
         const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         juce::PNGImageFormat png;
@@ -645,6 +745,10 @@ static void writeSnapshots (const juce::File& dir)
       setReal (param (r.proc, "pitchSnap"), 1.0f); setReal (param (r.proc, "pitchScale"), 13.0f);
       shoot (r, "panel-sync-pwm-75.png", 0, { 45 }); }
     { Runner r; setReal (param (r.proc, "ampMode"), 1.0f); setReal (param (r.proc, "quality"), 2.0f); shoot (r, "panel-drone-8x-200.png", 4, {}); }
+    // 0.2.0: presets with Low range (slow scope and Hz readout), Glide and Drift
+    { Runner r; r.proc.setCurrentProgram (5); shoot (r, "panel-preset-slow-pwm-pad-100.png", 1, { 48, 55, 60 }, 450); }
+    { Runner r; r.proc.setCurrentProgram (4); shoot (r, "panel-preset-sync-sweep-lead-100.png", 1, { 60 }, 450); }
+    { Runner r; r.proc.setCurrentProgram (13); shoot (r, "panel-preset-dub-siren-150.png", 3, { 57 }, 450); }
 }
 
 int main (int argc, char** argv)
@@ -658,9 +762,7 @@ int main (int argc, char** argv)
         if (a == "--snapshot" && i + 1 < argc) { writeSnapshots (juce::File (argv[i + 1])); return 0; }
         if (a == "--write-golden")
         {
-            TroikaAudioProcessor proc;
-            goldenDir.getChildFile ("layout-0.1.0.txt").replaceWithText (dumpLayout (proc).joinIntoString ("\n") + "\n");
-            writeGoldenState (goldenDir);
+            writeGoldenState (goldenDir);           // this version's saved state (the 0.1.0 control list is never rewritten)
             return 0;
         }
     }
@@ -671,6 +773,7 @@ int main (int argc, char** argv)
     }
     testSavedProjects (goldenDir);
     testInit();
+    testPresets();
     testQuality();
     testPanel();
     testDrawingCost();

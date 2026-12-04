@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 — milestone 2, the last (built; waiting for the test in Logic on the Intel Mac)
+
+- Preset menu: Init + 13 factory presets (the manual's Detuned East Coast, Triple FM and Polyphonic East Coast remade
+  for Triune, and 10 of my own). Level matched to Init; never touching Pitch Snap, Scale, Key or Quality. The chosen
+  preset is saved with the project; a 0.1.0 project shows "Custom".
+- Low (each oscillator): 7 octaves down (about 0.06 to 16 Hz with Keys off); the oscillator then only modulates (out of
+  the mix, Level dimmed); its Coarse value shows the speed in Hz and its scope shows about the last 2 seconds.
+- Glide (0 to about 2 s; each voice slides from the note it last played) and Drift (slow random pitch wander per
+  oscillator and voice, up to about ±20 cents).
+- The "M2" tags and dimming are gone. No control added or changed: the 48 controls of 0.1.0. With Low off and Glide and
+  Drift at 0 the sound is bit-identical to 0.1.0 (proved by the engine test).
+- `check/golden/state-0.2.0.xml` (a project saved by 0.2.0, with a preset chosen) is restored by every later version.
+- Engine self-test 802 checks, plugin-layer check 135 checks.
+
 ## 0.1.0 — milestone 1 (tested in Logic on both Macs 2026-12-03: works)
 
 - Three oscillators (one saw core each, from COMPLICATOR) with Coarse, Fine, FM depth, Keys, the Wave toggle and the
