@@ -1,8 +1,9 @@
 // Fingerprints of the engine's sound, to prove that 0.2.0 sounds exactly like 0.1.0 while Low, Glide and Drift are off.
 //
 // Each case plays a fixed little performance (notes, chords, releases, voice stealing, bend, mod wheel, control moves)
-// and hashes every output sample, bit for bit. The expected values were made by running this file against the 0.1.0
-// engine (commit 90da03e) on the same kind of machine GitHub uses (Ubuntu 24.04, GCC 13).
+// and hashes every output sample, bit for bit. The test runs it on the current engine and on the frozen 0.1.0 engine
+// (reference/Engine010) on the same machine and requires the same hash. (Stored hashes would not do: the maths library
+// takes slightly different paths on different processors, so the last bits differ from machine to machine.)
 
 #pragma once
 #include "troika/Engine.h"
@@ -57,11 +58,12 @@ namespace fingerprint
         return p;
     }
 
+    template <typename EngineType>
     inline uint64_t run (int which)
     {
         constexpr double sr = 48000.0;
         constexpr int block = 128;
-        Engine e;
+        EngineType e;
         Params p = patch (which);
         e.setParams (p);
         e.prepare (sr, block);
@@ -95,7 +97,4 @@ namespace fingerprint
     }
 
     constexpr int kNumCases = 5;
-    // Made with the 0.1.0 engine (see the top of this file).
-    constexpr uint64_t kExpected[kNumCases] = {
-        0x0a6c3d2a8122e7aeull, 0xad7343822ac9407aull, 0xf76b1d67f72d7586ull, 0x2eba681701d2965cull, 0x23d88d1333276b4cull };
 }

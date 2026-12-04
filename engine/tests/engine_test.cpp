@@ -4,6 +4,7 @@
 #include "troika/Pitch.h"
 #include "troika/Scales.h"
 #include "fingerprint.h"
+#include "reference/Engine010.h"
 #include "troika/Presets.h"
 
 #include <algorithm>
@@ -814,8 +815,8 @@ static void testFingerprint()
 {
     for (int c = 0; c < fingerprint::kNumCases; ++c)
     {
-        const uint64_t h = fingerprint::run (c);
-        CHECK (h == fingerprint::kExpected[c], "case %d: sound differs from 0.1.0 (0x%016llx)", c, (unsigned long long) h);
+        const uint64_t now = fingerprint::run<Engine> (c), old = fingerprint::run<Engine010> (c);
+        CHECK (now == old, "case %d: sound differs from 0.1.0 (0x%016llx, 0.1.0 0x%016llx)", c, (unsigned long long) now, (unsigned long long) old);
     }
     std::printf ("with Low, Glide and Drift off: sound bit-identical to 0.1.0 (%d performances)\n", fingerprint::kNumCases);
 }

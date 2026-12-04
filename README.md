@@ -79,8 +79,9 @@ Drone, and the Level of an oscillator in Low range (it only modulates). Since 0.
   slide.
 - **Drift**: slow random pitch wander, separate for every oscillator of every voice (a new direction every 0.4 to 1.2
   seconds, smoothed). Small settings give a few cents; full wanders about ±20 cents. Same settings, same wander.
-- With Low off and Glide and Drift at 0, 0.2.0 sounds **bit for bit** like 0.1.0 (the engine test compares five recorded
-  performances with fingerprints made by the 0.1.0 engine).
+- With Low off and Glide and Drift at 0, 0.2.0 sounds **bit for bit** like 0.1.0 (the engine test plays five
+  performances on the current engine and on a frozen copy of the 0.1.0 engine, `engine/tests/reference/`, and compares
+  every sample).
 - No control was added, renamed or changed: the 48 controls are those of 0.1.0.
 
 ### The presets
@@ -159,7 +160,7 @@ Every push runs the **Build Triune** workflow (GitHub Actions). Nothing is compi
    set-ups (loops, both FM types, every quality) stay bounded; voice limits, stealing without clicks, Mono, Drone,
    Velocity; finished voices cost nothing; the first-load sound; switching Wave and Quality while playing does not click;
    heavy random automation; skipping unused waveforms is bit-identical; CPU limits. From 0.2.0: with Low, Glide and
-   Drift off the sound is bit-identical to 0.1.0 (five recorded performances); Low speeds (Keys on and off), Low out of
+   Drift off the sound is bit-identical to the frozen 0.1.0 engine (five performances); Low speeds (Keys on and off), Low out of
    the mix, switching Low without clicks (also while running), a Low oscillator sweeping PWM and giving vibrato; Glide
    timing, no glide on a voice's first note or on Keys-off oscillators; Drift amount, each oscillator its own wander,
    repeatable; every preset in range, audible, below clipping, level matched (3 notes, 3 sample rates, 3 qualities),
