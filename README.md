@@ -5,8 +5,8 @@ linear FM and hard sync between them, and a built-in mixer. Inspired by the Inst
 no Instruō code or artwork, and is not affiliated with Instruō. The troika is an analog module with no published
 firmware; its manual was used only to understand what the controls do.
 
-Status: **milestone 2 (version 0.2.0, the last milestone) built; every check in Actions green; waiting for the test in
-Logic on the Intel Mac.** Milestone 1 (0.1.0) was tested on both Macs and works.
+Status: **finished. Milestone 2 (version 0.2.0, the last milestone) tested in Logic on the Intel Mac and works;**
+milestone 1 (0.1.0) was tested on both Macs and works.
 
 ## The panel
 
@@ -97,7 +97,7 @@ Drone, and the Level of an oscillator in Low range (it only modulates). Since 0.
 | 6 | FM Bell | Osc 1's sine modulated at 3.5 times its frequency (inharmonic), a quiet sine two octaves up; struck, long decay. |
 | 7 | Hollow Organ | A square, a sine an octave up and a sine an octave and a fifth up; full sustain, no velocity. |
 | 8 | Vibrato Flute | Osc 1 between sine and triangle with a gentle vibrato from Osc 3 in Low range (5 Hz), a quiet triangle an octave up. Mono, a little glide. |
-| 9 | Glide Bass | A ramp an octave down, a square two octaves down, a sine an octave down. Mono, glide. |
+| 9 | Glide Bass | A ramp an octave down, a square two octaves down, a sine an octave down. Mono, Glide at 65% (raised from 45% after testing, so semitone slides can be heard too). |
 | 10 | PWM Brass | Osc 3's pulse with the envelope moving its width, two ramps (one slightly sharp); velocity. |
 | 11 | Through-Zero Metal | Osc 1 frequency-modulated through zero by a sine a tritone up (inharmonic), a quiet narrow pulse an octave down. |
 | 12 | Drifting Drone | Drone (always sounding at the last note): a ramp an octave down and a pulse a fifth above it, its width swept very slowly by Osc 2 in Low range (0.3 Hz); strong Drift. |
@@ -127,8 +127,8 @@ Aliasing (non-harmonic energy, Osc 1 ramp at note 100, about 2.6 kHz): 2x about 
    Sync and PWM routes, mixer, Voices, envelope, Velocity, Volume, Quality, Pitch Snap / Scale / Key, the complete
    control list. Tested on both Macs.
 2. **Milestone 2 (0.2.0)**: factory presets (Init, the manual's three patches, 10 of my own, level matched; never
-   touching Snap, Scale, Key or Quality), Low range per oscillator, Glide, Drift. No new controls. To be tested on the
-   Intel Mac.
+   touching Snap, Scale, Key or Quality), Low range per oscillator, Glide, Drift. No new controls. Tested on the Intel
+   Mac: works.
 
 How the module maps to the plugin: Coarse / Fine are the same; the 1V/Oct inputs are the notes played; the 1V/Oct Link
 toggles become a Keys lamp on each oscillator (with one keyboard, passing Osc 1's input down the chain is the same as
@@ -231,6 +231,22 @@ The same package also sits in a private draft release of this repo (only people 
 - Double-click a knob or crossfader to return it to its default; hold Shift while dragging for finer moves.
 
 ## Test results
+
+**Milestone 2 (0.2.0), Actions run 47283895374, tested 2026-12-04 on the Intel Mac (macOS 12.7.8, Logic Pro 10.7.8):
+works.**
+
+1. Installs with the shared installer over 0.1.0. A project saved with 0.1.0 sounds the same; its Preset menu reads
+   "Custom".
+2. All 14 presets: no crackles or artefacts on any; levels consistent throughout.
+3. Glide Bass: the glide is clear on wide intervals (a fifth, a seventh, an octave) but hard to hear on a semitone at
+   45%; it works better at 65%. Glide at 0: the notes jump. Change made after the test: Glide Bass's Glide is now 65%
+   (the only change; every check green again).
+4. Slow PWM Pad, chord held for 5 s: the tone moves slowly; Osc 1 reads 0.51 Hz with a slow sine on its scope.
+5. Init, Osc 3 Low on: Level 3 dims, Coarse shows Hz, the low octave drops out without a click; off again: back.
+6. Init, Drift full, a note held for 10 s: a gentle wandering detune.
+7. A preset chosen, project saved, closed and reopened: same preset name, same sound.
+8. Logic's CPU meter on Slow PWM Pad: about 15% for a three-note chord, about 20% for four notes (two oscillators
+   heard plus the Low one, 6 voices, 4x).
 
 **Milestone 1 (0.1.0), Actions run 47254211396, tested 2026-12-03 on the M4 Mac mini (macOS Tahoe, Logic Pro 11.2.2) and
 the Intel Mac (macOS 12.7.8, Logic Pro 10.7.8): works.**

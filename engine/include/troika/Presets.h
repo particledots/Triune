@@ -168,7 +168,7 @@ namespace presets
                 o2.wave = WaveUp; o2.shape = 1.0f;                     // square
                 o1.coarse = -12.0f; o2.coarse = -24.0f; o3.coarse = -12.0f;
                 o1.level = 0.75f; o2.level = 0.60f; o3.level = 0.50f;
-                p.voices = 0; p.glide = 0.45f; p.velocity = 0.60f;
+                p.voices = 0; p.glide = 0.65f; p.velocity = 0.60f;   // 0.65 (Bryn, after testing: 0.45 hid semitone slides)
                 p.envAttack = 0.0f; p.envDecay = 0.45f; p.envSustain = 0.60f; p.envRelease = 0.25f;
                 p.volume = 0.7675f;
                 break;

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — milestone 2, the last (built; waiting for the test in Logic on the Intel Mac)
+## 0.2.0 — milestone 2, the last (tested in Logic on the Intel Mac 2026-12-04: works)
 
 - Preset menu: Init + 13 factory presets (the manual's Detuned East Coast, Triple FM and Polyphonic East Coast remade
   for Triune, and 10 of my own). Level matched to Init; never touching Pitch Snap, Scale, Key or Quality. The chosen
@@ -13,6 +13,7 @@
   Drift at 0 the sound is bit-identical to 0.1.0 (proved by the engine test).
 - `check/golden/state-0.2.0.xml` (a project saved by 0.2.0, with a preset chosen) is restored by every later version.
 - Engine self-test 802 checks, plugin-layer check 135 checks.
+- After the test: Glide Bass's Glide raised from 45% to 65%, so semitone slides can be heard (asked for in the test).
 
 ## 0.1.0 — milestone 1 (tested in Logic on both Macs 2026-12-03: works)
 
